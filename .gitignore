@@ -1,0 +1,6 @@
+node_modules/
+tests/out/
+live.json
+_site/
+pdf/
+*.zip

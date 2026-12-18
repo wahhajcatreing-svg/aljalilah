@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141412">
+<title>Al Jalilah – Ramadan Menu</title>
+<meta name="description" content="Al Jalilah – Arabian Hospitality. Ramadan Menu: Jordanian Mansaf, Arabian & Gulf dishes, royal feasts and more. Order online in Amman.">
+<meta property="og:title" content="Al Jalilah – Ramadan Menu">
+<meta property="og:description" content="Jordanian Mansaf, Arabian & Gulf dishes, royal feasts. Order online – no account needed.">
+<meta property="og:image" content="img/w/lantern-night.webp">
+<link rel="icon" type="image/png" href="assets/al-jalilah-logo-gold.png">
+<link rel="preload" href="fonts/cormorant-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="data/catalog.json" as="fetch" crossorigin>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/site.css">
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/jr.js"></script>
+<style>#boot{min-height:100svh;background:#141412}</style>
+</head>
+<body>
+<div id="app"><div id="boot"></div></div>
+<noscript><p style="padding:40px;text-align:center">Please enable JavaScript to view the Al Jalilah menu.</p></noscript>
+<script>
+(function () {
+  const A = AJ, E = A.esc, J = JR, t = A.t;
+  const W = n => A.img(n, "w");
+  const LOGO = "assets/al-jalilah-logo-gold.png";
+  const BAG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 9V6a3 3 0 016 0v3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+  const DL = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+  let pdfOk = false, io;
+
+  const im = (src, cls = "", pos = "", eager = false) => `<div class="${cls}"><img src="${W(src)}" alt="" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" style="${pos ? `object-position:${pos}` : ""}"></div>`;
+  const head = (c, center) => `<div class="cat-head reveal${center ? " center" : ""}"><div class="kicker">${E(c.number)} — ${E(A.tr(c.short) || A.tr(c.name))}</div><h2>${E(A.tr(c.name))}</h2>${A.tr(c.intro) ? `<p>${E(A.tr(c.intro))}</p>` : ""}</div>`;
+  const secs = (c, list) => J.sections(c.id).map(s => J.section(s, { unit: s.layout === "list" })).join("");
+  const curNote = () => `<div class="cur note">${E(t("note.currency"))}</div>`;
+  const orderHref = c => "order.html" + (c ? "#" + c : "");
+  const orderBtn = (cls = "", c) => `<a class="btn order ${cls}" href="${orderHref(c)}">${BAG}${E(t("btn.order"))}</a>`;
+  const dlBtn = () => `<a class="btn dl" href="#" data-dl>${DL}${E(t("btn.download"))}</a>`;
+
+  function render() {
+    const C = A.cat(), S = C.settings, html = [], cur = curNote();
+    document.title = `Al Jalilah – ${t("brand.menuTitle")}`;
+    const cats = C.categories.filter(c => c.active !== false && J.sections(c.id).length);
+
+    /* HERO */
+    html.push(`<header class="hero dark">
+      <div class="bg"><img src="${W("lantern-night")}" alt="" fetchpriority="high"></div>
+      <div class="frame"><svg viewBox="0 0 100 150" preserveAspectRatio="none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98" fill="none" stroke="#A57F56" stroke-opacity=".5" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div>
+      <div class="langtop lang" data-lang-switch></div>
+      <div class="in">${J.crescent()}
+        <img class="logo" src="${LOGO}" alt="Al Jalilah – Al Jalilah by W Catering & Hospitality">
+        <h1 class="rm">${E(J.upper(t("brand.menuTitle")))}</h1>${J.rule()}<div class="k">${E(t("brand.kareem"))}</div></div>
+      <div class="cta"><a class="btn" href="#${cats[0] ? cats[0].id : ""}">${E(t("btn.viewMenu"))}</a>${orderBtn()}${dlBtn()}</div>
+    </header>`);
+
+    /* NAV */
+    const navItems = cats.map(c => [c.id, A.tr(c.short) || A.tr(c.name)]);
+    if (S.gift && S.gift.enabled) navItems.push(["gift", t("nav.gift")]);
+    navItems.push(["order", t("nav.delivery")]);
+    html.push(`<nav class="cats" aria-label="${E(t("nav.menu"))}"><div class="bar"><div class="row">${navItems.map(([id, x]) => `<a href="#${id}" data-id="${id}">${E(x)}</a>`).join("")}</div>
+      <div class="tools"><div class="lang" data-lang-switch></div><a class="go" href="order.html">${BAG}<span class="lbl">${E(t("btn.order"))}</span><span class="cnt" data-cnt></span></a></div></div></nav>`);
+
+    /* CATEGORIES – the approved compositions */
+    const gallery = c => (c.gallery || []);
+    const layouts = {
+      mansaf: c => `<section class="cat dark" id="${c.id}"><div class="wrap">${head(c, true)}
+          ${c.image ? im(c.image, "banner reveal") : ""}<div class="reveal" style="max-width:760px;margin:0 auto">${secs(c)}</div>${cur}</div>
+          <div class="banner" style="margin-top:56px;height:min(48vw,300px);opacity:.85"><img src="${W("arabic-coffee")}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;object-position:50% 55%"></div></section>`,
+      gulf: c => { const ss = J.sections(c.id); return `<section class="cat" id="${c.id}" style="padding-top:0">${im(c.image, "banner", "50% 50%")}
+          <div class="wrap" style="padding-top:56px">${head(c)}
+          <div class="twocol">${ss.slice(0, 2).map(s => `<div class="reveal">${J.section(s)}</div>`).join("")}</div>
+          <div class="mosaic reveal" style="grid-template-columns:1fr 1fr;margin:48px 0">${im("kabsa-chicken", "arch")}${im("rice-meat-green", "arch")}</div>
+          <div class="twocol three">${ss.slice(2).map(s => `<div class="reveal">${J.section(s)}</div>`).join("")}</div>${cur}</div></section>`; },
+      royal: c => `<section class="cat dark" id="${c.id}"><div class="wrap"><div class="layout side">${im(c.image, "pic arch reveal", "50% 60%")}
+          <div>${head(c)}<div class="reveal">${secs(c)}</div></div></div></div></section>`,
+      traditional: c => `<section class="cat" id="${c.id}"><div class="wrap"><div class="layout side rev">${im(c.image, "pic arch reveal", "55% 60%")}
+          <div>${head(c)}<div class="reveal">${secs(c)}</div></div></div></div></section>`,
+      rice: c => `<section class="cat cream" id="${c.id}"><div class="wrap">${head(c, true)}
+          <div style="width:150px;height:150px;border-radius:50%;overflow:hidden;margin:-6px auto 30px;box-shadow:0 0 0 6px var(--cream),0 0 0 7px var(--gold)"><img src="${W(c.image)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>
+          <div class="cols2 reveal" style="max-width:900px;margin:0 auto">${secs(c)}</div></div></section>`,
+      appetizers: c => `<section class="cat" id="${c.id}"><div class="wrap">${head(c)}
+          <div class="mosaic reveal">${im(c.image, "arch")}${gallery(c).slice(0, 2).map(g => im(g, "arch")).join("")}</div>
+          <div class="cols2 reveal">${secs(c)}</div></div></section>`,
+      charity: c => { const rows = []; C.dishes.filter(d => d.category === c.id).forEach(d => J.items(d).forEach(i => rows.push([d, i])));
+        return `<section class="cat cream" id="${c.id}"><div class="wrap"><div class="layout side">${im(c.image, "pic arch reveal", "50% 50%")}
+          <div>${head(c)}<div class="cards reveal">${rows.map(([d, i]) => `<div class="card${i.available === false ? " off" : ""}" data-id="${E(i.id)}"><div class="n">${E(A.tr(d.name))}</div><div class="dd">${E(A.tr(i.size))}</div><div class="p">${J.price(i.price)}<small>${E(t("cur"))}</small></div></div>`).join("")}</div>
+          ${c.minQty > 1 ? `<div class="minnote">${E(t("menu.min", { n: c.minQty }))}</div>` : ""}${cur}</div></div></div></section>`; }
+    };
+    const generic = c => `<section class="cat" id="${c.id}"><div class="wrap">${head(c)}${c.image ? im(c.image, "banner reveal") : ""}<div class="reveal" style="margin-top:28px">${secs(c)}</div>${cur}</div></section>`;
+    cats.forEach(c => html.push((layouts[c.layout] || generic)(c)));
+
+    /* GIFT */
+    const g = S.gift;
+    if (g && g.enabled) {
+      const opt = o => `<div class="opt reveal">${im(o.image, "im arch", "50% 60%")}<div class="l">${E(A.tr(o.label))}</div><div class="t">${E(A.tr(o.title))}</div><div class="x">${E(A.tr(o.text))}</div></div>`;
+      html.push(`<section class="gift dark" id="gift"><div class="wrap" style="text-align:center">
+        ${J.crescent()}<div class="kicker" style="margin-top:10px">${E(t("gift.kicker"))}</div><h2>${E(A.tr(g.title))}</h2><p class="lead">${J.giftLead()}</p>
+        <div class="opts">${g.options.map(opt).join(`<div class="or"><i></i><span>${E(t("gift.or"))}</span><i></i></div>`)}</div>
+        <div class="closing">${E(A.tr(g.closing))}</div>
+        <div class="ordercta">${orderBtn("solid")}</div></div></section>`);
+    }
+
+    /* DELIVERY, ORDER & CONTACT */
+    html.push(`<footer class="contactsec dark" id="order"><div class="bgp"><img src="${W("dates-lantern")}" alt="" loading="lazy"></div><div class="wrap">
+        <img class="logo" src="${LOGO}" alt="Al Jalilah" loading="lazy">
+        <h2>${E(t("contact.headline"))}</h2>
+        <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${E(l)}</div>`).join("")}</div>
+        <div class="ordercta" style="margin:0 auto 40px"><p>${E(t("menu.orderCta"))}</p>${orderBtn()}</div>
+        <div class="ctat">${E(t("contact.cta"))}</div>${J.contactLines({ links: true })}
+        <div class="foot">${orderBtn()}<button class="btn" id="share" type="button">${E(t("btn.share"))}</button>${dlBtn()}</div>
+        <div class="copy">${E(t("note.currency"))} · Al Jalilah – ${E(t("brand.tagline"))}</div></div></footer>`);
+    html.push(`<a class="fab" href="order.html">${BAG}${E(t("btn.order"))}<span class="cnt" data-cnt></span></a>`);
+
+    document.getElementById("app").innerHTML = html.join("");
+    document.querySelectorAll("[data-lang-switch]").forEach(el => A.langSwitcher(el));
+    wire();
+    let ld = document.getElementById("ld"); if (!ld) { ld = document.createElement("script"); ld.type = "application/ld+json"; ld.id = "ld"; document.head.appendChild(ld); }
+    ld.textContent = JSON.stringify(J.jsonLd());
+  }
+
+  function count() { const n = A.cart().length; document.querySelectorAll("[data-cnt]").forEach(e => e.textContent = n ? String(n) : ""); }
+
+  function wire() {
+    count();
+    if (io) io.disconnect();
+    io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
+    document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+    document.getElementById("share").addEventListener("click", async () => {
+      const data = { title: "Al Jalilah – " + t("brand.menuTitle"), url: location.href.split("#")[0] };
+      try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(data.url); A.toast(t("toast.copied")); } }
+      catch (e) { if (e && e.name !== "AbortError") A.toast(data.url); }
+    });
+    dlLinks();
+    spy();
+  }
+  function dlLinks() {
+    document.querySelectorAll("[data-dl]").forEach(a => {
+      a.href = pdfOk ? A.pdfUrl() : "print.html?lang=" + A.lang();
+      if (pdfOk) a.setAttribute("download", `Al-Jalilah-Ramadan-Menu-${A.lang().toUpperCase()}.pdf`); else { a.removeAttribute("download"); a.target = "_blank"; }
+    });
+  }
+
+  /* scroll-spy for the category bar + floating order button */
+  function spy() {
+    const links = [...document.querySelectorAll("nav.cats .row a")];
+    const y = window.scrollY + 120; let curI = null;
+    links.forEach((a, i) => { const el = document.getElementById(a.dataset.id); if (el && el.offsetTop <= y) curI = i; });
+    links.forEach((a, i) => a.classList.toggle("on", i === curI));
+    const on = links[curI]; if (on && on.dataset.id !== spy.last) { spy.last = on.dataset.id; on.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); }
+    const fab = document.querySelector(".fab"); if (fab) fab.classList.toggle("on", window.scrollY > window.innerHeight * 0.7);
+  }
+  addEventListener("scroll", () => requestAnimationFrame(spy), { passive: true });
+
+  /* the ready-made PDF is used only if it was built from the current menu; otherwise the print page makes one */
+  async function checkPdf() {
+    try { const m = await (await fetch("pdf/manifest.json", { cache: "no-cache" })).json();
+      pdfOk = !!(m && m.version === A.cat().version && (m.langs || []).includes(A.lang())); } catch (e) { pdfOk = false; }
+    dlLinks();
+  }
+
+  document.addEventListener("aj:lang", () => { const y = scrollY; render(); scrollTo(0, y); checkPdf(); });
+  A.onCart(count);
+  A.loadCatalog(() => { render(); checkPdf(); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); el && el.scrollIntoView(); } });
+})();
+</script>
+</body>
+</html>

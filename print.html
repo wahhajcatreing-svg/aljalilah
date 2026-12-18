@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Al Jalilah – Ramadan Menu</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/print.css">
+<script src="config.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/jr.js"></script>
+<style>
+.pbar{position:sticky;top:0;z-index:9;background:#141412;color:#E3CBA6;font-family:var(--sans);font-size:13px;display:flex;gap:12px;justify-content:center;align-items:center;padding:10px;flex-wrap:wrap}
+.pbar button{background:#A57F56;color:#141412;border:0;padding:10px 16px;font:inherit;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+@media print{.pbar{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="archclip" clipPathUnits="objectBoundingBox"><path d="M0 1V.3467C0 .1733 .24 .06 .5 0c.26 .06 .5 .1733 .5 .3467V1z"/></clipPath></defs></svg>
+<div class="pbar" id="pbar"></div>
+<div id="book"></div>
+<script>
+/* The approved 12-page menu, generated from the live menu in any language.
+   Used by tools/build-pdf.js (ready-made PDFs) and as a print-to-PDF fallback. */
+(function () {
+  const A = AJ, E = A.esc, J = JR, t = A.t, P = new URLSearchParams(location.search);
+  const W = n => (/^https:/.test(n) ? n : (n ? `img/p/${n}.jpg` : "")), LOGO = "assets/al-jalilah-logo-gold.png";
+
+  function build() {
+    const C = A.cat(), S = C.settings, cat = id => C.categories.find(c => c.id === id && c.active !== false);
+    const name = c => A.tr(c.name), short = c => A.tr(c.short) || A.tr(c.name);
+    const arch = (src, cls = "", pos = "") => `<div class="${cls} arch"><img src="${W(src)}" alt="" style="${pos ? `object-position:${pos}` : ""}"></div>`;
+    const folio = (n, x) => `<div class="folio"><span>Al Jalilah · ${E(t("brand.menuTitle"))}</span><span>${E(x || "")}</span><span>${String(n).padStart(2, "0")}</span></div>`;
+    const cur = `<div class="note">${E(t("note.currency"))}</div>`;
+    const head = c => `<div class="kicker">${E(c.number)} — ${E(short(c))}</div><h2 class="ttl">${E(name(c))}</h2>${A.tr(c.intro) ? `<p class="intro">${E(A.tr(c.intro))}</p>` : ""}`;
+    const secs = (c, list) => (list || J.sections(c.id)).map(s => J.section(s, { unit: s.layout === "list" })).join("");
+    const pages = [], page = (cls, html) => pages.push(`<section class="page ${cls}">${html}</section>`);
+    const ma = cat("mansaf"), gu = cat("gulf"), ro = cat("royal"), trd = cat("traditional"), ri = cat("rice"), ap = cat("appetizers"), ch = cat("charity");
+
+    /* 1 · COVER */
+    page("dark p-cover", `<div class="bgph"><img src="${W("lantern-night")}" alt=""></div>
+      <svg style="position:absolute;left:22mm;top:20mm;width:166mm;height:205mm" viewBox="0 0 100 150" preserveAspectRatio="none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98" fill="none" stroke="#A57F56" stroke-opacity=".55" stroke-width=".35" vector-effect="non-scaling-stroke"/><path d="M2.4 150V53C2.4 28.5 25 12.6 50 3.6c25 9 47.6 24.9 47.6 49.4V150" fill="none" stroke="#A57F56" stroke-opacity=".3" stroke-width=".3" vector-effect="non-scaling-stroke"/></svg>
+      ${J.crescent("cres-top")}<div class="logo"><img src="${LOGO}" alt="Al Jalilah"></div>
+      <div class="rm"><div class="t">${E(J.upper(t("brand.menuTitle")))}</div>${J.rule()}<div class="k">${E(t("brand.kareem"))}</div></div>
+      <div class="foot">${E(t("brand.tagline"))}</div>`);
+
+    /* 2 · WELCOME + CONTENTS */
+    const pg = { mansaf: 3, gulf: 4, royal: 7, traditional: 8, rice: 8, appetizers: 9, charity: 10 };
+    const wt = t("print.welcomeTitle").split("|");
+    page("paper p-welcome", `<div class="ph"><img src="${W("arabian-feast-table")}" alt="" style="object-position:50% 40%"></div>
+      <div class="txt"><div class="kicker">${E(t("brand.kareem"))}</div><h2>${E(wt[0])}${wt[1] ? `<br><em>${E(wt[1])}</em>` : ""}</h2><p>${E(t("print.welcome"))}</p>
+        <ul class="toc">${[ma, gu, ro, trd, ri, ap, ch].filter(Boolean).map(c => `<li><span class="i">${E(c.number)}</span><span class="c">${E(name(c))}</span><span class="pg">${String(pg[c.id] || "").padStart(2, "0")}</span></li>`).join("")}
+          ${S.gift && S.gift.enabled ? `<li><span class="i">${J.star()}</span><span class="c">${E(A.tr(S.gift.title))}</span><span class="pg">11</span></li>` : ""}</ul>
+        <div class="cur">${cur}</div></div>${folio(2, t("brand.kareem"))}`);
+
+    /* 3 · MANSAF */
+    if (ma) page("dark p-mansaf", `<svg class="bgarch" viewBox="0 0 100 150" preserveAspectRatio="none" style="position:absolute;left:30mm;top:14mm;width:150mm;height:268mm;transform:none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98" fill="none" stroke="#A57F56" stroke-opacity=".45" stroke-width=".35" vector-effect="non-scaling-stroke"/></svg>
+      <div class="head">${head(ma)}${J.rule()}</div><div class="tbl">${secs(ma)}</div>
+      <div class="band"><img src="${W("arabic-coffee")}" alt=""></div><div class="cur">${cur}</div>${folio(3, name(ma))}`);
+
+    /* 4–6 · ARABIAN & GULF */
+    if (gu) {
+      const gs = J.sections(gu.id);
+      page("dark p-open", `<div class="ph"><img src="${W(gu.image)}" alt=""></div><div class="txt">${head(gu)}<div class="subs">${gs.map(s => E(s.title)).filter(Boolean).join(J.star())}</div></div>${folio(4, name(gu))}`);
+      page("paper p-mk", `<div class="col">${secs(gu, gs.slice(0, 2))}</div>${arch("kabsa-chicken", "side", "50% 50%")}
+        <div class="side2 round"><img src="${W("kabsa-lamb")}" alt=""></div><div class="cap">${cur}</div>${folio(5, name(gu))}`);
+      page("cream p-zo", `<div class="band"><img src="${W("rice-meat-green")}" alt=""></div>
+        <div class="row"><div>${secs(gu, gs.slice(2, 3))}</div><div>${secs(gu, gs.slice(3))}</div></div>
+        <div style="position:absolute;left:16mm;right:16mm;top:250mm">${J.rule()}<div style="text-align:center;margin-top:5mm">${cur}</div></div>${folio(6, name(gu))}`);
+    }
+
+    /* 7 · ROYAL */
+    if (ro) page("dark p-royal", `<svg class="phline" viewBox="0 0 100 150" preserveAspectRatio="none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98z" fill="none" stroke="#A57F56" stroke-opacity=".6" stroke-width=".4" vector-effect="non-scaling-stroke"/></svg>
+      ${arch(ro.image, "ph", "50% 60%")}<div class="txt">${head(ro)}${secs(ro)}</div>${folio(7, short(ro))}`);
+
+    /* 8 · TRADITIONAL + RICE */
+    if (trd || ri) page("paper p-tr", `<div class="top"><div class="ph"><img src="${W(trd ? trd.image : "freekeh-lamb")}" alt="" style="object-position:55% 60%"></div>
+        <div class="txt">${trd ? head(trd) + secs(trd) : ""}</div></div>
+      <div class="bot">${ri ? `<div class="lhead">${head(ri)}</div><div class="circ"><img src="${W(ri.image)}" alt=""></div>${secs(ri)}` : ""}</div>
+      ${folio(8, [trd, ri].filter(Boolean).map(short).join(" · "))}`);
+
+    /* 9 · APPETIZERS */
+    if (ap) page("cream p-app", `<div class="head"><div><div class="kicker">${E(ap.number)} — ${E(short(ap))}</div><h2 class="ttl">${E(name(ap))}</h2></div><p class="intro">${E(A.tr(ap.intro))}</p></div>
+      <div class="mosaic"><div class="arch"><img src="${W(ap.image)}" alt=""></div>${(ap.gallery || []).slice(0, 2).map(g => `<div class="arch"><img src="${W(g)}" alt=""></div>`).join("")}</div>
+      <div class="lst">${secs(ap)}</div>${folio(9, name(ap))}`);
+
+    /* 10 · CHARITY */
+    if (ch) { const rows = []; C.dishes.filter(d => d.category === ch.id && d.active !== false).forEach(d => J.items(d).forEach(i => rows.push([d, i])));
+      page("paper p-ch", `${arch(ch.image, "ph", "50% 55%")}<div class="txt">${head(ch)}</div>
+        <div class="cards">${rows.map(([d, i]) => `<div class="card"><div class="n">${E(A.tr(d.name))}</div><div class="d">${E(A.tr(i.size))}</div><div class="p">${J.price(i.price)}<small>${E(t("cur"))}</small></div></div>`).join("")}</div>
+        <div class="cur">${J.rule()}${ch.minQty > 1 ? `<div class="minnote">${E(t("menu.min", { n: ch.minQty }))}</div>` : ""}<div style="margin-top:5mm">${cur}</div></div>${folio(10, short(ch))}`); }
+
+    /* 11 · GIFT */
+    const g = S.gift;
+    if (g && g.enabled) page("dark p-gift", `<div class="glow"></div><div class="frame"></div><div class="frame in"></div>
+      <div class="head">${J.crescent()}<div class="kicker" style="margin-top:3mm">${E(t("gift.kicker"))}</div><h2 class="ttl">${E(A.tr(g.title))}</h2><p class="lead">${J.giftLead()}</p></div>
+      <div class="opts">${g.options.map((o, i) => `<div class="opt">${arch(o.image, "im", i ? "50% 50%" : "50% 60%")}<div class="l">${E(A.tr(o.label))}</div><div class="t">${E(A.tr(o.title))}</div><div class="x">${E(A.tr(o.text))}</div></div>`).join(`<div class="or"><i></i><span>${E(t("gift.or"))}</span><i></i></div>`)}</div>
+      <div class="close">${J.rule().replace('class="rule"', 'class="rule" style="width:70mm;margin:0 auto"')}<div class="c">${E(A.tr(g.closing))}</div></div>`);
+
+    /* 12 · CLOSING · DELIVERY · CONTACT */
+    page("dark p-close", `<div class="ph"><img src="${W("dates-lantern")}" alt=""></div><div class="logo"><img src="${LOGO}" alt="Al Jalilah"></div>
+      <div class="h"><div class="t">${E(t("contact.headline"))}</div>${J.rule()}</div>
+      <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${E(l)}</div>`).join("")}</div>
+      <div class="cta"><div class="t">${E(t("contact.cta"))}</div>${J.contactLines()}</div><div class="fine">${cur}</div>`);
+
+    document.title = `Al Jalilah – ${t("brand.menuTitle")} (${A.lang().toUpperCase()})`;
+    document.getElementById("book").innerHTML = pages.join("");
+    if (!P.has("pdf")) {
+      document.getElementById("pbar").innerHTML = `<div class="lang" id="lang" style="position:relative"></div><button type="button" onclick="print()">${E(t("btn.download"))} (PDF)</button><span>${E(t("inv.printHint"))}</span>`;
+      A.langSwitcher(document.getElementById("lang"));
+    }
+    /* signal for the PDF builder: fonts + images ready */
+    Promise.all([document.fonts.ready].concat([...document.images].map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))))
+      .then(() => { document.body.dataset.ready = A.cat().version; });
+  }
+  document.addEventListener("aj:lang", build);
+  A.loadCatalog(build);
+})();
+</script>
+</body>
+</html>

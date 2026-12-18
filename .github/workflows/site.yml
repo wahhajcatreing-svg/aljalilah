@@ -1,0 +1,68 @@
+# Publishes the website on GitHub Pages and rebuilds the downloadable menu PDFs
+# (8+ languages) from the LIVE menu, so a price change in the dashboard reaches
+# the PDFs automatically (checked every hour; can also be run by hand).
+name: Publish site & menu PDFs
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Has the live menu changed?
+        id: check
+        run: |
+          API=$(node -e 'global.window={};eval(require("fs").readFileSync("config.js","utf8"));process.stdout.write(window.AJ_CONFIG.api||"")')
+          echo "api=$API" >> "$GITHUB_OUTPUT"
+          SKIP=false
+          if [ -n "$API" ]; then
+            curl -fsSL "$API?action=catalog" -o live.json || echo "live menu not reachable – using the saved copy"
+            if [ -s live.json ] && node -e 'const j=require("./live.json");if(!j.items)process.exit(1)'; then
+              cp live.json data/catalog.json
+              LIVE=$(node -p 'require("./live.json").version')
+              LAST=$(curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/pdf/manifest.json" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).version||"")}catch(e){}})' || true)
+              if [ "${{ github.event_name }}" = "schedule" ] && [ "$LIVE" = "$LAST" ]; then SKIP=true; fi
+            fi
+          fi
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with: { node-version: 20 }
+      - name: Build menu PDFs
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-pdf.js
+      - name: Package site
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          mkdir -p _site
+          cp -r index.html order.html invoice.html admin.html print.html config.js robots.txt assets data fonts img pdf _site/
+          rm -f _site/live.json
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.check.outputs.skip != 'true'
+        with: { path: _site }
+  deploy:
+    needs: build
+    if: needs.build.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

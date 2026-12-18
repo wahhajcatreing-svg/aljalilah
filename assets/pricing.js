@@ -1,0 +1,163 @@
+/* =====================================================================
+   AL JALILAH – PRICING ENGINE (shared)
+   The SAME file runs in the browser (instant cart totals) and inside the
+   Google Apps Script backend (backend/Code.gs embeds a copy).  Only the
+   server's result is trusted for orders and promo codes: the browser
+   never sends prices, only item IDs and quantities.
+   All money is calculated in fils (1 JOD = 1000 fils) to avoid rounding
+   errors, then returned in JOD.
+   ===================================================================== */
+var Pricing = (function () {
+  function fils(x) { return Math.round(Number(x) * 1000); }
+  function jod(f) { return Math.round(f) / 1000; }
+  function index(cat) {
+    var c = {}, d = {}, it = {};
+    (cat.categories || []).forEach(function (x) { c[x.id] = x; });
+    (cat.dishes || []).forEach(function (x) { d[x.id] = x; });
+    (cat.items || []).forEach(function (x) { it[x.id] = x; });
+    return { cat: c, dish: d, item: it };
+  }
+  function bool(v) { return v === true || v === "TRUE" || v === "true" || v === 1 || v === "1"; }
+  function normPhone(p) {
+    var s = String(p || "").replace(/[^\d+]/g, "");
+    if (s.indexOf("+") === 0) s = s.slice(1);
+    if (s.indexOf("00") === 0) s = s.slice(2);
+    if (s.indexOf("962") === 0) s = s.slice(3);
+    if (s.indexOf("0") === 0) s = s.slice(1);
+    return s;                                   // e.g. 797735820
+  }
+  function list(v) {
+    if (Array.isArray(v)) return v.map(String).map(function (s) { return s.trim(); }).filter(Boolean);
+    return String(v || "").split(/[,;\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function dateStr(v) {
+    if (!v) return "";
+    if (v instanceof Date) return v.getFullYear() + "-" + ("0" + (v.getMonth() + 1)).slice(-2) + "-" + ("0" + v.getDate()).slice(-2);
+    return String(v).slice(0, 10);
+  }
+  function orderable(ix, item) {
+    if (!item) return "ITEM_UNKNOWN";
+    var dish = ix.dish[item.dish], cat = dish && ix.cat[dish.category];
+    if (!dish || !cat) return "ITEM_UNKNOWN";
+    if (!bool(item.active) || !bool(dish.active) || !bool(cat.active)) return "ITEM_UNAVAILABLE";
+    if (!bool(item.available)) return "ITEM_UNAVAILABLE";
+    if (item.orderable === false || item.orderable === "FALSE" || item.unit === "tbc") return "ITEM_NOT_ORDERABLE";
+    return null;
+  }
+  function qtyError(item, q) {
+    q = Number(q);
+    var min = Number(item.minQty) || 1, max = Number(item.maxQty) || 999, step = Number(item.step) || 1;
+    if (!isFinite(q) || q <= 0) return "BAD_QTY";
+    if (q < min - 1e-9 || q > max + 1e-9) return "BAD_QTY";
+    var k = Math.round(q * 1000), s = Math.round(step * 1000);
+    if (k % s !== 0) return "BAD_QTY";
+    return null;
+  }
+
+  /* Validate a discount record. ctx: {today:"YYYY-MM-DD", subtotal (fils), phone, strictPhone} */
+  function discountError(d, ctx) {
+    if (!d || !bool(d.active)) return "INVALID";
+    var start = dateStr(d.start), end = dateStr(d.end);
+    if (start && ctx.today < start) return "NOT_STARTED";
+    if (end && ctx.today > end) return "EXPIRED";
+    var max = Number(d.maxUses) || 0;
+    if (max > 0 && (Number(d.used) || 0) >= max) return "USED_UP";
+    if (fils(d.minOrder || 0) > 0 && ctx.subtotal < fils(d.minOrder)) return "MIN_ORDER";
+    var phones = list(d.phones).map(normPhone);
+    if (phones.length) {
+      var p = normPhone(ctx.phone);
+      if (!p) return ctx.strictPhone ? "RESTRICTED" : "NEED_PHONE";
+      if (phones.indexOf(p) < 0) return "RESTRICTED";
+    }
+    return null;
+  }
+
+  /* cat: catalog; req: {items:[{id,qty}], area, gift};
+     opt: {discount: record|null, code, today, phone, strictPhone} */
+  function quote(cat, req, opt) {
+    opt = opt || {};
+    var ix = index(cat), s = cat.settings || {}, errors = [], lines = [], sub = 0;
+    var seen = {};
+    (req.items || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      var item = ix.item[r.id];
+      if (seen[r.id]) return; seen[r.id] = 1;
+      var e = orderable(ix, item);
+      if (e) { errors.push({ code: e, id: r.id }); return; }
+      var qe = qtyError(item, r.qty);
+      if (qe) { errors.push({ code: qe, id: r.id, min: Number(item.minQty) || 1, step: Number(item.step) || 1, max: Number(item.maxQty) || 999 }); return; }
+      var dish = ix.dish[item.dish], q = Number(r.qty), pf = fils(item.price), tf = Math.round(pf * q);
+      sub += tf;
+      lines.push({ id: item.id, dish: dish.id, category: dish.category, name: dish.name, size: item.size, unit: item.unit,
+        qty: q, price: jod(pf), total: jod(tf), weightRange: bool(item.weightRange) });
+    });
+    if (!lines.length && !errors.length) errors.push({ code: "EMPTY" });
+
+    /* category minimums (e.g. charity meals ≥ 40) */
+    (cat.categories || []).forEach(function (c) {
+      var min = Number(c.minQty) || 0; if (!min) return;
+      var have = 0, any = false;
+      lines.forEach(function (l) { if (l.category === c.id) { have += l.qty; any = true; } });
+      if (any && have < min) errors.push({ code: "MIN_QTY", category: c.id, min: min, have: have });
+    });
+
+    /* promo code – evaluated only on the server (opt.discount is the stored record) */
+    var disc = null, discErr = null, dFils = 0, freeByCode = false;
+    if (opt.code) {
+      var d = opt.discount;
+      discErr = discountError(d, { today: opt.today || "", subtotal: sub, phone: opt.phone, strictPhone: opt.strictPhone });
+      if (!discErr && d) {
+        var scope = list(d.scope), elig = 0;
+        lines.forEach(function (l) {
+          if (!scope.length || scope.indexOf(l.category) >= 0 || scope.indexOf(l.dish) >= 0 || scope.indexOf(l.id) >= 0) elig += fils(l.total);
+        });
+        var type = String(d.type || "").toLowerCase();
+        if (type === "free_delivery") { freeByCode = true; }
+        else if (elig <= 0) discErr = "NOT_ELIGIBLE";
+        else if (type === "percent" || type === "offer") dFils = Math.round(elig * Number(d.value || 0) / 100);
+        else if (type === "fixed") dFils = Math.min(fils(d.value || 0), elig);
+        else discErr = "INVALID";
+        if (!discErr && fils(d.maxDiscount || 0) > 0) dFils = Math.min(dFils, fils(d.maxDiscount));
+        if (!discErr) disc = { code: String(d.code).toUpperCase(), type: type, value: Number(d.value) || 0,
+          amount: jod(dFils), freeDelivery: freeByCode, scope: scope, label: d.label || null };
+        else dFils = 0;
+      }
+    }
+    var after = Math.max(0, sub - dFils);
+
+    /* delivery */
+    var areas = ((s.delivery || {}).areas || []);
+    var area = null;
+    for (var i = 0; i < areas.length; i++) if (areas[i].id === req.area && bool(areas[i].active === undefined ? true : areas[i].active)) area = areas[i];
+    if (!area && !req.area) area = areas[0] || null;
+    var del = { area: area ? area.id : null, fee: 0, tbc: false, free: false, reason: null, freeOver: null, left: null };
+    if (area) {
+      var known = area.fee !== null && area.fee !== "" && area.fee !== undefined;
+      del.freeOver = (area.freeOver === null || area.freeOver === "" || area.freeOver === undefined) ? null : Number(area.freeOver);
+      if (freeByCode) { del.free = true; del.reason = "code"; }
+      else if (del.freeOver !== null && after > fils(del.freeOver)) { del.free = true; del.reason = "threshold"; }
+      else if (!known) { del.tbc = true; }
+      else del.fee = Number(area.fee);
+      if (del.freeOver !== null && !del.free) del.left = jod(Math.max(0, fils(del.freeOver) - after)); // the order must EXCEED the threshold
+    } else if (req.area) errors.push({ code: "BAD_AREA" });
+    var delF = del.free || del.tbc ? 0 : fils(del.fee);
+
+    /* Ramadan gift – ONE option, orders strictly above the threshold (after discount) */
+    var g = s.gift || {}, gift = { eligible: false, threshold: Number(g.threshold) || 0, choice: null, left: null };
+    if (bool(g.enabled === undefined ? true : g.enabled) && gift.threshold > 0) {
+      gift.eligible = after > fils(gift.threshold);
+      if (!gift.eligible) gift.left = jod(Math.max(0, fils(gift.threshold) - after));
+      var opts = (g.options || []).map(function (o) { return o.id; });
+      if (gift.eligible && req.gift && opts.indexOf(req.gift) >= 0) gift.choice = req.gift;
+    }
+
+    return {
+      ok: errors.length === 0, errors: errors, lines: lines,
+      subtotal: jod(sub), discount: disc, discountError: discErr, afterDiscount: jod(after),
+      delivery: del, total: jod(after + delF), gift: gift, currency: s.currency || "JOD"
+    };
+  }
+
+  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError };
+})();
+if (typeof module !== "undefined") module.exports = Pricing;

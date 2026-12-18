@@ -1,1 +1,140 @@
-# aljalilah
+# Al Jalilah – Ramadan Menu, Online Ordering & Owner Dashboard
+
+Everything runs on **free** services that you own:
+
+| Part | Where it runs | Cost |
+|---|---|---|
+| Public website: menu, Order Online, invoices, menu PDFs | GitHub Pages | free |
+| Server: prices, promo codes, orders, PDF invoices, emails | Google Apps Script (your Google account) | free |
+| Database: menu, prices, texts, codes, orders | A Google Sheet in your Google Drive | free |
+| Order email with PDF invoice | Gmail from your Google account (about 100 emails/day) | free |
+| WhatsApp alert to you (optional) | CallMeBot, a free unofficial service | free |
+
+**Pages**
+- `index.html`: the menu in 8 languages, with **Order Online** and **Download Menu**.
+- `order.html`: cart and checkout. No account is needed.
+- `invoice.html`: the customer's invoice (private link).
+- `admin.html`: your private dashboard (password).
+
+**Privacy**
+- Your private notification email is stored only in Apps Script → *Script Properties* (`OWNER_EMAIL`).
+- It is not in this code, the website, invoices or the dashboard.
+- The contact email shown on the menu is the public business email you approved (`Lara@wcateringjo.com`). You can edit it in Dashboard → Settings.
+
+---
+
+## One-time setup (about 20 minutes)
+
+### 1. Website on GitHub Pages
+1. Put this folder in a GitHub repository (for example `aljalilah`).
+2. Go to **Settings → Pages**. Under **Build and deployment → Source**, choose **GitHub Actions**.
+3. The workflow *Publish site & menu PDFs* runs and publishes the site at `https://<your-user>.github.io/aljalilah/`.
+
+### 2. Google Sheet and Apps Script
+1. Go to <https://sheets.google.com> and create a blank sheet named **Al Jalilah Orders**.
+2. In the sheet, open **Extensions → Apps Script**. Delete the sample code.
+3. Paste the contents of `backend/Code.gs` into `Code.gs`.
+4. Click **+ → Script** to add a file named `Pricing`, and paste the contents of `backend/Pricing.gs` into it.
+5. Open **Project Settings (⚙) → Script Properties** and add:
+   - `OWNER_EMAIL`: your private email for new orders.
+   - `ADMIN_PASSWORD`: your dashboard password (at least 10 characters).
+   - `SITE_URL`: the GitHub Pages address from step 1.
+6. Go back to the editor, choose the function **setup** and press **Run**.
+   - Accept the Google permissions: Sheets, Drive, Docs, Gmail, external requests.
+   - This creates the tabs Categories, Dishes, Items, Discounts, Orders, Settings and UI from the approved menu.
+   - It never overwrites existing data.
+7. Run **testNotifications**. You should receive a test email.
+8. Click **Deploy → New deployment → Web app** and set:
+   - *Execute as*: **Me**
+   - *Who has access*: **Anyone**
+9. Click **Deploy** and copy the **Web app URL** (it ends with `/exec`).
+
+### 3. Connect the website
+Put the `/exec` URL in `config.js`:
+
+```js
+window.AJ_CONFIG = { api: "https://script.google.com/macros/s/…/exec" };
+```
+
+Commit the change. The site republishes in about a minute. Online ordering, promo codes and the dashboard now work.
+
+> When you change the Apps Script code later, use **Deploy → Manage deployments → ✎ → Version: New version**. This keeps the same URL.
+
+### 4. Optional: WhatsApp alert for each new order
+1. Follow CallMeBot's instructions at <https://www.callmebot.com> ("WhatsApp → Free API") to get your personal API key.
+2. Add these Script Properties:
+   - `CALLMEBOT_PHONE`: e.g. `962797735820`
+   - `CALLMEBOT_APIKEY`: the key you received
+3. Run **testNotifications** again.
+
+CallMeBot is a free third-party service with no guarantee, so the order email remains the main notification. Each order records whether the WhatsApp alert succeeded.
+
+---
+
+## Daily use: dashboard (`/admin.html`)
+
+- **Orders**
+  - New orders, with search and status filter.
+  - Statuses: New → Under Review → Confirmed → Preparing → Out for Delivery → Completed, or Cancelled.
+  - Download the invoice PDF, open the customer invoice, WhatsApp the customer, or resend the email.
+- **Menu & prices**
+  - Change a price and press Enter.
+  - Mark items sold out.
+  - Add or edit dishes, sizes, units, minimums and photos (photos are stored in your Drive).
+  - Past orders always keep the prices they were placed with.
+- **Promo codes**
+  - Types: percentage, fixed amount, free delivery, special offer on selected items.
+  - Options: start and end dates, minimum order, maximum discount, usage limit, active on/off, and limits to particular customers (phone numbers) or campaigns.
+- **Languages & texts**
+  - Translate or edit any website text.
+  - Add a new language. It appears immediately, with no rebuild; missing texts show in English.
+- **Settings**
+  - Accept or pause online orders.
+  - Delivery areas and fees: Amman JOD 5, free above JOD 300 after discount. Add other areas with your own fees.
+  - Charity meal minimum (40).
+  - The Ramadan gift: threshold JOD 200, texts and options.
+  - Public business details and a notification test.
+
+The menu PDFs are rebuilt automatically within about an hour of a change. You can run the workflow by hand from GitHub → Actions. Until a new PDF is ready, **Download Menu** opens a printable version that already shows the new prices.
+
+---
+
+## Rules built in (checked on the server)
+
+- Prices always come from the Sheet. The browser only sends item IDs and quantities.
+- Free delivery in Amman applies when the total **after discount is above JOD 300**. Exactly 300 pays the JOD 5 fee.
+- Gift: orders **above JOD 200** after discount choose **one** option:
+  - the hospitality service (6-hour shift), or
+  - a 3 KG Kunafa tray.
+- Charity meals: a minimum of 40 in total, in any combination.
+- Whole Roasted Lamb – Local (JOD 252) is **flagged for your confirmation**. Customers are asked to contact you until you set its unit in the dashboard.
+- Each order gets:
+  - a unique reference (e.g. `AJ-261218-K7QM`) and invoice number (`INV-2026-00001`)
+  - protection against double submission
+  - a bot trap and rate limits
+- Every order is clearly **not accepted until you confirm it**.
+
+## Limits to know
+
+- **Gmail:** about 100 order emails per day on a free Google account.
+- **Response time:** creating the PDF invoice takes a few seconds, so customers wait about 5–15 s after "Send my order".
+- **Not yet checked live:**
+  - The invoice PDF's exact fonts and layout are produced by Google Docs. Check the first real order.
+  - Uploaded dish photos are shown through Google Drive links (`lh3.googleusercontent.com`). Check the first upload.
+  - CallMeBot WhatsApp alerts.
+- **Payment:** none online. Orders are confirmed and paid as you arrange with the customer.
+
+## For developers
+
+```bash
+node tests/pricing.test.js        # pricing engine (35 tests)
+node tests/backend.test.js        # Code.gs in an Apps Script emulator (44 tests)
+node tests/e2e.test.js            # customer site in Chromium (8 languages, 5 screen sizes)
+node tests/admin.e2e.test.js      # dashboard in Chromium
+node tests/server.js 8080         # local site + emulated backend (password: test-password-123)
+node tools/build-pdf.js           # build the menu PDFs
+node tools/make-catalog.js        # rebuild data/catalog.json from tools/seed/
+node tools/build-backend.js       # copy assets/pricing.js → backend/Pricing.gs
+```
+
+See `PHOTO-CREDITS.txt` for photo sources.

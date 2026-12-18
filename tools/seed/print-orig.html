@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Al Jalilah – Ramadan Menu (print layout)</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/print.css">
+<script src="data/menu-data.js"></script>
+<script src="assets/render.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="archclip" clipPathUnits="objectBoundingBox"><path d="M0 1V.3467C0 .1733 .24 .06 .5 0c.26 .06 .5 .1733 .5 .3467V1z"/></clipPath></defs></svg>
+<div id="book"></div>
+<script>
+(function(){
+  const M = JR.M(), E = JR.esc, C = id => JR.category(id);
+  const LOGO = "assets/al-jalilah-logo.png";
+  const arch = (src, cls="", pos="") => `<div class="${cls} arch"><img src="${src}" alt="" style="${pos?`object-position:${pos}`:""}"></div>`;
+  const folio = (n, name) => `<div class="folio"><span>Al Jalilah · Ramadan Menu</span><span>${E(name||"")}</span><span>${String(n).padStart(2,"0")}</span></div>`;
+  const cur = `<div class="note">${E(M.brand.currencyNote)}</div>`;
+  const head = (c, ttlOverride) => `<div class="kicker">${E(c.number)} — ${E(c.shortTitle||c.title)}</div><h2 class="ttl">${E(ttlOverride||c.title)}</h2>${c.intro?`<p class="intro">${E(c.intro)}</p>`:""}`;
+  const secs = c => c.sections.map(s => JR.section(s,{unit:s.layout==="list"})).join("");
+  const sec = (c,t) => JR.section(c.sections.find(s=>s.title===t),{});
+  const pages = [];
+  const page = (cls, html) => pages.push(`<section class="page ${cls}">${html}</section>`);
+
+  /* 1 · COVER */
+  page("dark p-cover", `
+    <div class="bgph"><img src="img/lantern-night.jpg" alt=""></div>
+    <div class="frame"><div class="archline arch" style="border:none;background:none"></div></div>
+    <svg style="position:absolute;left:22mm;top:20mm;width:166mm;height:205mm" viewBox="0 0 100 150" preserveAspectRatio="none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98" fill="none" stroke="#A57F56" stroke-opacity=".55" stroke-width=".35" vector-effect="non-scaling-stroke"/><path d="M2.4 150V53C2.4 28.5 25 12.6 50 3.6c25 9 47.6 24.9 47.6 49.4V150" fill="none" stroke="#A57F56" stroke-opacity=".3" stroke-width=".3" vector-effect="non-scaling-stroke"/></svg>
+    ${JR.crescent("cres-top")}
+    <div class="logo"><img src="${LOGO}" alt="Al Jalilah – Al Jalilah by W Catering & Hospitality"></div>
+    <div class="rm"><div class="t">${E(M.brand.title.toUpperCase())}</div>${JR.rule()}<div class="k">Ramadan Kareem</div></div>
+    <div class="foot">${E(M.brand.tagline)}</div>`);
+
+  /* 2 · WELCOME + CONTENTS */
+  const pg = {mansaf:3,gulf:4,royal:7,traditional:8,rice:8,appetizers:9,charity:10};
+  page("paper p-welcome", `
+    <div class="ph"><img src="img/arabian-feast-table.jpg" alt="" style="object-position:50% 40%"></div>
+    <div class="txt">
+      <div class="kicker">Ramadan Kareem</div>
+      <h2>A generous table,<br><em>shared together.</em></h2>
+      <p>This Ramadan, Al Jalilah brings the warmth of Arabian hospitality to your gatherings — from Jordanian Mansaf to royal feasts, prepared for iftar and suhoor with family, friends and guests.</p>
+      <ul class="toc">${M.categories.map(c=>`<li><span class="i">${E(c.number)}</span><span class="c">${E(c.title)}</span><span class="pg">${String(pg[c.id]||"").padStart(2,"0")}</span></li>`).join("")}
+        <li><span class="i">${JR.star()}</span><span class="c">A Special Ramadan Gift</span><span class="pg">11</span></li></ul>
+      <div class="cur">${cur}</div>
+    </div>${folio(2,"Welcome")}`);
+
+  /* 3 · MANSAF (typographic, dark) */
+  const ma = C("mansaf");
+  page("dark p-mansaf", `
+    <svg class="bgarch" viewBox="0 0 100 150" preserveAspectRatio="none" style="position:absolute;left:30mm;top:14mm;width:150mm;height:268mm;transform:none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98" fill="none" stroke="#A57F56" stroke-opacity=".45" stroke-width=".35" vector-effect="non-scaling-stroke"/></svg>
+    <div class="head"><div class="kicker">${E(ma.number)} · The Signature</div><h2 class="ttl">${E(ma.title)}</h2><p class="intro">${E(ma.intro)}</p>${JR.rule()}</div>
+    <div class="tbl">${ma.photo?`<img src="${ma.photo}" alt="" style="width:100%;height:40mm;object-fit:cover;margin-bottom:6mm">`:""}${secs(ma)}</div>
+    <div class="band"><img src="img/arabic-coffee.jpg" alt=""></div><div class="cur">${cur}</div>${folio(3,ma.title)}`);
+
+  /* 4 · GULF OPENER */
+  const gu = C("gulf");
+  page("dark p-open", `
+    <div class="ph"><img src="${gu.photo}" alt=""></div>
+    <div class="txt"><div class="kicker">${E(gu.number)} — Chapter</div><h2 class="ttl">${E(gu.title)}</h2><p class="intro">${E(gu.intro)}</p>
+    <div class="subs">${gu.sections.map(s=>E(s.title)).join(JR.star())}</div></div>${folio(4,gu.title)}`);
+
+  /* 5 · MANDI + KABSA */
+  page("paper p-mk", `
+    <div class="col">${sec(gu,"Mandi")}${sec(gu,"Kabsa")}</div>
+    ${arch("img/kabsa-chicken.jpg","side","50% 50%")}
+    <div class="side2 round"><img src="img/kabsa-lamb.jpg" alt=""></div>
+    <div class="cap">${cur}</div>${folio(5,gu.title)}`);
+
+  /* 6 · ZARB + OUZI */
+  page("cream p-zo", `
+    <div class="band"><img src="img/rice-meat-green.jpg" alt=""></div>
+    <div class="row"><div>${sec(gu,"Zarb")}</div><div>${sec(gu,"Ouzi")}</div></div>
+    <div style="position:absolute;left:16mm;right:16mm;top:250mm">${JR.rule()}<div style="text-align:center;margin-top:5mm">${cur}</div></div>
+    ${folio(6,gu.title)}`);
+
+  /* 7 · ROYAL */
+  const ro = C("royal");
+  page("dark p-royal", `
+    <svg class="phline" viewBox="0 0 100 150" preserveAspectRatio="none"><path d="M0 150V52C0 26 24 9 50 0c26 9 50 26 50 52v98z" fill="none" stroke="#A57F56" stroke-opacity=".6" stroke-width=".4" vector-effect="non-scaling-stroke"/></svg>
+    ${arch(ro.photo,"ph","50% 60%")}
+    <div class="txt">${head(ro)}${secs(ro)}</div>${folio(7,ro.shortTitle)}`);
+
+  /* 8 · TRADITIONAL + RICE */
+  const tr = C("traditional"), ri = C("rice");
+  page("paper p-tr", `
+    <div class="top"><div class="ph"><img src="${tr.photo}" alt="" style="object-position:55% 60%"></div>
+      <div class="txt">${head(tr)}${secs(tr)}</div></div>
+    <div class="bot"><div class="lhead">${head(ri)}</div><div class="circ"><img src="${ri.photo}" alt=""></div>${secs(ri)}</div>
+    ${folio(8,"Traditional · Rice & Sides")}`);
+
+  /* 9 · APPETIZERS */
+  const ap = C("appetizers");
+  page("cream p-app", `
+    <div class="head"><div><div class="kicker">${E(ap.number)} — Mezze</div><h2 class="ttl">${E(ap.title)}</h2></div><p class="intro">${E(ap.intro)}</p></div>
+    <div class="mosaic"><div class="arch"><img src="${ap.photo}" alt=""></div><div class="arch"><img src="${ap.gallery[0]}" alt=""></div><div class="arch"><img src="${ap.gallery[1]}" alt=""></div></div>
+    <div class="lst">${secs(ap)}</div>${folio(9,ap.title)}`);
+
+  /* 10 · CHARITY */
+  const ch = C("charity");
+  page("paper p-ch", `
+    ${arch(ch.photo,"ph","50% 55%")}
+    <div class="txt">${head(ch)}</div>
+    <div class="cards">${ch.sections[0].items.map(i=>`<div class="card" data-item="${E(i.name+" – "+i.size)}" data-price="${JR.price(i.price)}"><div class="n">${E(i.name)}</div><div class="d">${E(i.size)}</div><div class="p">${JR.price(i.price)}<small>${E(M.brand.currency)}</small></div></div>`).join("")}</div>
+    <div class="cur">${JR.rule()}<div style="margin-top:5mm">${cur}</div></div>${folio(10,ch.shortTitle)}`);
+
+  /* 11 · GIFT */
+  const g = M.gift;
+  if (g.enabled) page("dark p-gift", `
+    <div class="glow"></div><div class="frame"></div><div class="frame in"></div>
+    <div class="head">${JR.crescent()}<div class="kicker" style="margin-top:3mm">Exclusive this Ramadan</div><h2 class="ttl">${E(g.title)}</h2><p class="lead">${JR.giftLead()}</p></div>
+    <div class="opts">
+      <div class="opt">${arch(g.options[0].photo,"im","50% 60%")}<div class="l">${E(g.options[0].label)}</div><div class="t">${E(g.options[0].title)}</div><div class="x">${E(g.options[0].text)}</div></div>
+      <div class="or"><i></i><span>OR</span><i></i></div>
+      <div class="opt">${arch(g.options[1].photo,"im","50% 50%")}<div class="l">${E(g.options[1].label)}</div><div class="t">${E(g.options[1].title)}</div><div class="x">${E(g.options[1].text)}</div></div>
+    </div>
+    <div class="close">${JR.rule().replace('class="rule"','class="rule" style="width:70mm;margin:0 auto"')}<div class="c">${E(g.closing)}</div></div>`);
+
+  /* 12 · CLOSING · DELIVERY · CONTACT */
+  const d = M.delivery, ct = M.contact;
+  page("dark p-close", `
+    <div class="ph"><img src="img/dates-lantern.jpg" alt=""></div>
+    <div class="logo"><img src="${LOGO}" alt="Al Jalilah"></div>
+    <div class="h"><div class="t">${E(ct.headline)}</div>${JR.rule()}</div>
+    <div class="del"><div class="k">Delivery Information</div><div class="v">Delivery within ${E(d.area)} – ${E(M.brand.currency)} ${JR.price(d.fee)}</div></div>
+    <div class="cta"><div class="t">${E(ct.callToAction)}</div>${JR.contactLines()}</div>
+    <div class="fine">${cur}</div>`);
+
+  document.getElementById("book").innerHTML = pages.join("");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,701 @@
+/* =====================================================================
+   AL JALILAH – ORDERING BACKEND  (Google Apps Script, free)
+   ---------------------------------------------------------------------
+   • Stores the menu, translations, promo codes, settings and orders in
+     the Google Sheet this script is attached to.
+   • Recalculates every order on the server (prices, promo codes,
+     delivery, gift) – the website can never set its own prices.
+   • Saves each order, creates the PDF invoice, emails it to the owner
+     and (optionally) sends a WhatsApp alert through CallMeBot.
+   • Serves the private admin dashboard (password protected).
+
+   PRIVATE SETTINGS live in  Project Settings → Script Properties
+   (never in this code, never on the website):
+     OWNER_EMAIL        where new orders are emailed            (required)
+     ADMIN_PASSWORD     dashboard password, 10+ characters      (required)
+     SITE_URL           e.g. https://yourname.github.io/aljalilah (required)
+     CALLMEBOT_PHONE    optional – your WhatsApp number, e.g. 962797735820
+     CALLMEBOT_APIKEY   optional – the key CallMeBot sends you
+   The pricing engine (Pricing) is in Pricing.gs – a copy of assets/pricing.js.
+   ===================================================================== */
+
+var TABLES = {
+  Categories: { key: "id", cols: ["id", "order", "active", "number", "layout", "image", "gallery", "minQty"], i18n: ["name", "short", "intro"], json: ["gallery"] },
+  Dishes: { key: "id", cols: ["id", "category", "order", "active", "image"], i18n: ["name", "desc", "section", "column"] },
+  Items: { key: "id", cols: ["id", "dish", "order", "active", "available", "orderable", "price", "unit", "minQty", "step", "maxQty", "weightRange", "flag"], i18n: ["size", "note"] },
+  Discounts: { key: "code", cols: ["code", "active", "type", "value", "minOrder", "maxDiscount", "maxUses", "used", "start", "end", "scope", "phones", "campaign", "label"] },
+  Orders: { key: "ref", cols: ["ref", "invoiceNo", "createdAt", "status", "lang", "name", "phone", "whatsapp", "area", "neighborhood", "address", "date", "time", "notes", "promo", "subtotal", "discount", "delivery", "total", "gift", "summary", "json", "token", "viewKey", "pdfId", "pdfOwnerId", "emailStatus", "whatsappStatus", "log"] }
+};
+var BOOL = ["active", "available", "orderable", "weightRange"];
+var NUM = ["order", "price", "minQty", "step", "maxQty", "value", "minOrder", "maxDiscount", "maxUses", "used", "subtotal", "discount", "delivery", "total"];
+var STATUSES = ["new", "review", "confirmed", "preparing", "out", "completed", "cancelled"];
+var TZ = "Asia/Amman";
+
+/* ------------------------------------------------------------------ */
+/* HTTP entry points                                                   */
+/* ------------------------------------------------------------------ */
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  try {
+    if (p.action === "catalog") return json_(publicCatalog_());
+    if (p.action === "invoice") return json_(customerInvoice_(p.ref, p.k));
+    if (p.action === "ping") return json_({ ok: true, time: new Date().toISOString() });
+    return json_({ ok: false, error: "UNKNOWN_ACTION" });
+  } catch (err) { return json_({ ok: false, error: "SERVER", message: String(err) }); }
+}
+
+function doPost(e) {
+  var body;
+  try { body = JSON.parse((e && e.postData && e.postData.contents) || "{}"); }
+  catch (x) { return json_({ ok: false, error: "BAD_JSON" }); }
+  try {
+    if (body.action === "quote") return json_(apiQuote_(body));
+    if (body.action === "order") return json_(apiOrder_(body));
+    if (body.action === "admin") return json_(apiAdmin_(body));
+    return json_({ ok: false, error: "UNKNOWN_ACTION" });
+  } catch (err) {
+    console.error(err && err.stack || err);
+    return json_({ ok: false, error: "SERVER", message: String(err && err.message || err) });
+  }
+}
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ""; }
+function setProp_(k, v) { PropertiesService.getScriptProperties().setProperty(k, String(v)); }
+function today_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"); }
+function nowStr_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"); }
+
+/* ------------------------------------------------------------------ */
+/* Sheet access                                                        */
+/* ------------------------------------------------------------------ */
+function ss_() {
+  var id = prop_("SHEET_ID");
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+function sheet_(name) {
+  var sh = ss_().getSheetByName(name);
+  if (!sh) throw new Error("Missing sheet tab: " + name + " – run setup()");
+  return sh;
+}
+function langs_() {
+  var s = readSettings_();
+  return ((s.languages || []).map(function (l) { return l.code; })).filter(Boolean);
+}
+/* read a table into objects; i18n columns name_en, name_ar … become {name:{en,ar}} */
+function readTable_(name, lastN) {
+  var def = TABLES[name], sh = sheet_(name), nR = sh.getLastRow(), nC = sh.getLastColumn();
+  if (nR < 2) return [];
+  var head = sh.getRange(1, 1, 1, nC).getValues()[0].map(String), out = [];
+  var from = lastN ? Math.max(2, nR - lastN + 1) : 2;
+  var v = [head].concat(sh.getRange(from, 1, nR - from + 1, nC).getValues());
+  for (var r = 1; r < v.length; r++) {
+    var row = v[r], o = {}, empty = true;
+    for (var c = 0; c < head.length; c++) {
+      var h = head[c], val = row[c];
+      if (h === "") continue;
+      if (val !== "" && val !== null) empty = false;
+      var m = h.match(/^([a-zA-Z]+)_([a-z]{2,3})$/);
+      if (m && def.i18n && def.i18n.indexOf(m[1]) >= 0) {
+        if (val !== "") { o[m[1]] = o[m[1]] || {}; o[m[1]][m[2]] = String(val); }
+        continue;
+      }
+      o[h] = cell_(h, val, def);
+    }
+    if (!empty) out.push(o);
+  }
+  return out;
+}
+function cell_(h, val, def) {
+  if (val instanceof Date) return Utilities.formatDate(val, TZ, h === "createdAt" ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd");
+  if (BOOL.indexOf(h) >= 0) return val === true || String(val).toUpperCase() === "TRUE";
+  if (NUM.indexOf(h) >= 0) return val === "" || val === null ? null : Number(val);
+  if (def.json && def.json.indexOf(h) >= 0) { try { return val ? JSON.parse(val) : null; } catch (e) { return null; } }
+  return val === null ? "" : val;
+}
+/* write one record (insert or update by key); adds missing columns */
+function writeRecord_(name, rec) {
+  var def = TABLES[name], sh = sheet_(name), last = Math.max(sh.getLastColumn(), 1);
+  var head = sh.getRange(1, 1, 1, last).getValues()[0].map(String);
+  var flat = {};
+  Object.keys(rec).forEach(function (k) {
+    var v = rec[k];
+    if (def.i18n && def.i18n.indexOf(k) >= 0 && v && typeof v === "object") {
+      Object.keys(v).forEach(function (l) { flat[k + "_" + l] = v[l] == null ? "" : String(v[l]); });
+    } else if (def.json && def.json.indexOf(k) >= 0) flat[k] = v == null ? "" : JSON.stringify(v);
+    else flat[k] = v == null ? "" : v;
+  });
+  Object.keys(flat).forEach(function (k) { if (head.indexOf(k) < 0) { head.push(k); sh.getRange(1, head.length).setValue(k); } });
+  var keyCol = head.indexOf(def.key), keyVal = String(rec[def.key]), rowIx = -1;
+  var n = sh.getLastRow();
+  if (n > 1) {
+    var keys = sh.getRange(2, keyCol + 1, n - 1, 1).getValues();
+    for (var i = 0; i < keys.length; i++) if (String(keys[i][0]) === keyVal) { rowIx = i + 2; break; }
+  }
+  var row;
+  if (rowIx > 0) row = sh.getRange(rowIx, 1, 1, head.length).getValues()[0];
+  else { row = head.map(function () { return ""; }); rowIx = n + 1; }
+  head.forEach(function (h, i) { if (flat.hasOwnProperty(h)) row[i] = flat[h]; });
+  sh.getRange(rowIx, 1, 1, head.length).setValues([row]);
+  return rowIx;
+}
+function deleteRecord_(name, key) {
+  var def = TABLES[name], sh = sheet_(name), head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var col = head.indexOf(def.key) + 1, n = sh.getLastRow();
+  if (n < 2) return false;
+  var keys = sh.getRange(2, col, n - 1, 1).getValues();
+  for (var i = keys.length - 1; i >= 0; i--) if (String(keys[i][0]) === String(key)) { sh.deleteRow(i + 2); return true; }
+  return false;
+}
+function readSettings_() {
+  var cache = CacheService.getScriptCache(), hit = cache.get("settings");
+  if (hit) return JSON.parse(hit);
+  var v = sheet_("Settings").getDataRange().getValues(), s = {};
+  for (var r = 1; r < v.length; r++) if (v[r][0]) { try { s[v[r][0]] = JSON.parse(v[r][1]); } catch (e) { s[v[r][0]] = v[r][1]; } }
+  cache.put("settings", JSON.stringify(s), 21600);
+  return s;
+}
+function writeSetting_(key, value) {
+  var sh = sheet_("Settings"), v = sh.getDataRange().getValues();
+  for (var r = 1; r < v.length; r++) if (v[r][0] === key) { sh.getRange(r + 1, 2).setValue(JSON.stringify(value)); bump_(); return; }
+  sh.appendRow([key, JSON.stringify(value)]); bump_();
+}
+function readUI_() {
+  var v = sheet_("UI").getDataRange().getValues(), head = v[0].map(String), ui = {};
+  for (var r = 1; r < v.length; r++) {
+    if (!v[r][0]) continue;
+    var m = {};
+    for (var c = 1; c < head.length; c++) if (head[c] && v[r][c] !== "") m[head[c]] = String(v[r][c]);
+    ui[v[r][0]] = m;
+  }
+  return ui;
+}
+
+/* ------------------------------------------------------------------ */
+/* Catalog (cached)                                                    */
+/* ------------------------------------------------------------------ */
+function bump_() {
+  var c = CacheService.getScriptCache();
+  c.removeAll(["settings", "cat:n"]);
+  setProp_("CATALOG_VERSION", new Date().toISOString());
+}
+function fullCatalog_() {
+  return {
+    version: prop_("CATALOG_VERSION") || "1",
+    settings: readSettings_(), ui: readUI_(),
+    categories: readTable_("Categories").sort(byOrder_),
+    dishes: readTable_("Dishes").sort(byOrder_),
+    items: readTable_("Items").sort(byOrder_)
+  };
+}
+function byOrder_(a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); }
+function publicCatalog_() {
+  var cache = CacheService.getScriptCache(), n = cache.get("cat:n");
+  if (n) {
+    var parts = cache.getAll(Array.apply(null, Array(Number(n))).map(function (_, i) { return "cat:" + i; }));
+    var s = ""; for (var i = 0; i < Number(n); i++) { if (!parts["cat:" + i]) { s = null; break; } s += parts["cat:" + i]; }
+    if (s) return JSON.parse(s);
+  }
+  var c = fullCatalog_();
+  var cats = c.categories.filter(function (x) { return x.active; });
+  var catIds = cats.map(function (x) { return x.id; });
+  var dishes = c.dishes.filter(function (x) { return x.active && catIds.indexOf(x.category) >= 0; });
+  var dishIds = dishes.map(function (x) { return x.id; });
+  var pub = { ok: true, version: c.version, settings: c.settings, ui: c.ui, categories: cats, dishes: dishes,
+    items: c.items.filter(function (x) { return x.active && dishIds.indexOf(x.dish) >= 0; }) };
+  var str = JSON.stringify(pub), size = 90000, chunks = {}, k = 0;
+  for (var p = 0; p < str.length; p += size) chunks["cat:" + (k++)] = str.slice(p, p + size);
+  chunks["cat:n"] = String(k);
+  try { cache.putAll(chunks, 21600); } catch (e) { }
+  return pub;
+}
+function findDiscount_(code) {
+  if (!code) return null;
+  var c = String(code).trim().toUpperCase(), all = readTable_("Discounts");
+  for (var i = 0; i < all.length; i++) if (String(all[i].code).trim().toUpperCase() === c) return all[i];
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public API: quote & order                                           */
+/* ------------------------------------------------------------------ */
+function cleanItems_(items) {
+  return (Array.isArray(items) ? items : []).slice(0, 80).map(function (r) { return { id: String(r && r.id || ""), qty: Number(r && r.qty) }; });
+}
+function apiQuote_(b) {
+  throttle_("q", 400);
+  var cat = publicCatalog_(), code = String(b.code || "").trim().toUpperCase().slice(0, 40);
+  var disc = code ? findDiscount_(code) : null;
+  var q = Pricing.quote(cat, { items: cleanItems_(b.items), area: String(b.area || ""), gift: String(b.gift || "") },
+    { code: code, discount: disc, today: today_(), phone: String(b.phone || "") });
+  if (q.discountError === "MIN_ORDER" && disc) q.discountMin = Number(disc.minOrder) || 0;
+  q.version = cat.version;
+  return q;
+}
+
+function apiOrder_(b) {
+  if (b.website) return { ok: false, error: "SPAM" };                         // honeypot field
+  throttle_("o", 30);
+  var f = b.customer || {}, errs = [];
+  var name = str_(f.name, 80), phone = str_(f.phone, 30), wa = str_(f.whatsapp, 30), area = str_(f.area, 30),
+      hood = str_(f.neighborhood, 80), addr = str_(f.address, 300), date = str_(f.date, 10), time = str_(f.time, 20),
+      notes = str_(f.notes, 800), lang = str_(b.lang, 5) || "en", token = str_(b.token, 64);
+  if (name.length < 2) errs.push("name");
+  if (Pricing.normPhone(phone).length < 7 || Pricing.normPhone(phone).length > 13) errs.push("phone");
+  if (wa && (Pricing.normPhone(wa).length < 7 || Pricing.normPhone(wa).length > 13)) errs.push("whatsapp");
+  if (!area) errs.push("area");
+  if (hood.length < 2) errs.push("neighborhood");
+  if (addr.length < 4) errs.push("address");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today_()) errs.push("date");
+  if (!token || token.length < 12) errs.push("token");
+  if (errs.length) return { ok: false, error: "FIELDS", fields: errs };
+  var settings = readSettings_();
+  if (settings.ordering && settings.ordering.open === false) return { ok: false, error: "CLOSED" };
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  var order;
+  try {
+    /* duplicate protection: the same checkout token always returns the first order */
+    var dup = CacheService.getScriptCache().get("tok:" + token) || findByToken_(token);
+    if (dup) { var o0 = JSON.parse(getOrderRow_(dup).json); return { ok: true, duplicate: true, ref: o0.ref, invoiceNo: o0.invoiceNo, viewKey: o0.viewKey, quote: o0.quote }; }
+
+    var cat = publicCatalog_(), code = String(b.code || "").trim().toUpperCase().slice(0, 40);
+    var disc = code ? findDiscount_(code) : null;
+    var q = Pricing.quote(cat, { items: cleanItems_(b.items), area: area, gift: String(b.gift || "") },
+      { code: code, discount: disc, today: today_(), phone: phone, strictPhone: true });
+    if (!q.ok) return { ok: false, error: "ITEMS", quote: q };
+    if (code && q.discountError) return { ok: false, error: "PROMO", promoError: q.discountError, discountMin: disc ? Number(disc.minOrder) || 0 : 0, quote: q };
+    if (q.gift.eligible && !q.gift.choice) return { ok: false, error: "GIFT", quote: q };
+    if (b.expectTotal != null && Math.abs(Number(b.expectTotal) - q.total) > 0.0005) return { ok: false, error: "CHANGED", quote: q };
+
+    var seq = Number(prop_("INVOICE_SEQ") || "0") + 1; setProp_("INVOICE_SEQ", seq);
+    var year = Utilities.formatDate(new Date(), TZ, "yyyy");
+    var ref = "AJ-" + Utilities.formatDate(new Date(), TZ, "yyMMdd") + "-" + rand_(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+    var keep = ["en", "ar", lang, (settings.ordering && settings.ordering.ownerLang) || "en"];
+    var slim = function (m) { var o = {}; if (!m || typeof m !== "object") return m; keep.forEach(function (l) { if (m[l] != null) o[l] = m[l]; }); return o; };
+    q.lines.forEach(function (l) { l.name = slim(l.name); l.size = slim(l.size); });
+    var giftOpt = q.gift.choice ? (settings.gift.options || []).filter(function (o) { return o.id === q.gift.choice; })[0] : null;
+    order = {
+      ref: ref, invoiceNo: "INV-" + year + "-" + ("0000" + seq).slice(-5), createdAt: nowStr_(), status: "new", lang: lang,
+      customer: { name: name, phone: phone, whatsapp: wa, area: area, areaName: areaName_(settings, area), neighborhood: hood, address: addr, date: date, time: time, notes: notes },
+      quote: q, gift: giftOpt ? { id: giftOpt.id, title: giftOpt.title, text: giftOpt.text } : null,
+      token: token, viewKey: rand_(24)
+    };
+    writeRecord_("Orders", {
+      ref: ref, invoiceNo: order.invoiceNo, createdAt: order.createdAt, status: "new", lang: lang, name: name, phone: phone,
+      whatsapp: wa, area: area, neighborhood: hood, address: addr, date: date, time: time, notes: notes,
+      promo: q.discount ? q.discount.code : "", subtotal: q.subtotal, discount: q.discount ? q.discount.amount : 0,
+      delivery: q.delivery.tbc ? "TBC" : (q.delivery.free ? 0 : q.delivery.fee), total: q.total,
+      gift: giftOpt ? giftOpt.title.en : "", summary: summary_(q, "en"), json: JSON.stringify(order), token: token, viewKey: order.viewKey,
+      emailStatus: "pending", whatsappStatus: "", log: order.createdAt + " new"
+    });
+    if (q.discount && disc) { disc.used = (Number(disc.used) || 0) + 1; writeRecord_("Discounts", { code: disc.code, used: disc.used }); }
+    CacheService.getScriptCache().put("tok:" + token, ref, 21600);
+  } finally { lock.releaseLock(); }
+
+  notify_(order);                      // invoice PDF + email + WhatsApp (errors are recorded, never lost)
+  return { ok: true, ref: order.ref, invoiceNo: order.invoiceNo, viewKey: order.viewKey, quote: order.quote };
+}
+
+function str_(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max); }
+function rand_(n, abc) {
+  abc = abc || "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Math.random() + Date.now()), s = "";
+  for (var i = 0; i < n; i++) s += abc.charAt(((bytes[i % bytes.length] + 256) % 256) % abc.length);
+  return s;
+}
+function throttle_(kind, perMinute) {
+  var c = CacheService.getScriptCache(), k = "rl:" + kind + ":" + Math.floor(Date.now() / 60000), n = Number(c.get(k) || 0) + 1;
+  c.put(k, String(n), 120);
+  if (n > perMinute) throw new Error("Too many requests – please try again in a minute.");
+}
+function findByToken_(token) {
+  var sh = sheet_("Orders"), head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var col = head.indexOf("token") + 1, n = sh.getLastRow();
+  if (n < 2 || col < 1) return null;
+  var from = Math.max(2, n - 500), vals = sh.getRange(from, col, n - from + 1, 1).getValues();
+  var refs = sh.getRange(from, head.indexOf("ref") + 1, n - from + 1, 1).getValues();
+  for (var i = vals.length - 1; i >= 0; i--) if (String(vals[i][0]) === token) return String(refs[i][0]);
+  return null;
+}
+function getOrderRow_(ref) {
+  var sh = sheet_("Orders"), nR = sh.getLastRow(), nC = sh.getLastColumn();
+  if (nR < 2 || !ref) return null;
+  var head = sh.getRange(1, 1, 1, nC).getValues()[0].map(String), col = head.indexOf("ref") + 1;
+  var keys = sh.getRange(2, col, nR - 1, 1).getValues();
+  for (var i = keys.length - 1; i >= 0; i--) if (String(keys[i][0]) === String(ref)) {
+    var row = sh.getRange(i + 2, 1, 1, nC).getValues()[0], o = {};
+    head.forEach(function (h, c) { if (h) o[h] = cell_(h, row[c], TABLES.Orders); });
+    return o;
+  }
+  return null;
+}
+function areaName_(s, id) {
+  var a = ((s.delivery || {}).areas || []).filter(function (x) { return x.id === id; })[0];
+  return a ? a.name : { en: id };
+}
+function tr_(map, lang) { if (!map) return ""; if (typeof map === "string") return map; return map[lang] || map.en || ""; }
+function money_(n) { return "JOD " + Number(n || 0).toFixed(3); }
+function unitLabel_(ui, unit, lang) { return tr_(ui["unit." + unit], lang) || unit; }
+function summary_(q, lang) {
+  return q.lines.map(function (l) { return l.qty + " × " + tr_(l.name, lang) + " – " + tr_(l.size, lang) + " = " + money_(l.total); }).join("\n");
+}
+
+/* customer invoice data (needs the private view key) */
+function customerInvoice_(ref, key) {
+  if (!ref || !key) return { ok: false, error: "NOT_FOUND" };
+  var row = getOrderRow_(ref);
+  if (!row || String(row.viewKey) !== String(key)) return { ok: false, error: "NOT_FOUND" };
+  var o = JSON.parse(row.json);
+  return { ok: true, order: { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: row.status || o.status, lang: o.lang,
+    customer: o.customer, quote: o.quote, gift: o.gift }, business: readSettings_().business, ui: readUI_() };
+}
+
+/* ------------------------------------------------------------------ */
+/* Notifications: PDF invoice, owner email, WhatsApp (CallMeBot)       */
+/* ------------------------------------------------------------------ */
+function notify_(order) {
+  var log = [], pdfs = [], s = readSettings_(), ownerLang = (s.ordering && s.ordering.ownerLang) || "en", upd = {};
+  try {
+    var f1 = invoicePdf_(order, order.lang); pdfs.push(f1.getBlob()); upd.pdfId = f1.getId();
+    if (order.lang !== ownerLang) { var f2 = invoicePdf_(order, ownerLang); pdfs.push(f2.getBlob()); upd.pdfOwnerId = f2.getId(); }
+  } catch (e) { log.push("pdf error: " + e); console.error(e); }
+  var to = prop_("OWNER_EMAIL");
+  try {
+    if (!to) throw new Error("OWNER_EMAIL is not set in Script Properties");
+    MailApp.sendEmail({ to: to, subject: "New order " + order.ref + " · " + money_(order.quote.total) + " · " + order.customer.name,
+      htmlBody: ownerEmailHtml_(order, ownerLang), body: ownerEmailText_(order, ownerLang), attachments: pdfs, name: "Al Jalilah Orders" });
+    upd.emailStatus = "sent " + nowStr_() + (pdfs.length ? " (" + pdfs.length + " PDF)" : " (no PDF)");
+  } catch (e) { upd.emailStatus = "FAILED: " + e; console.error(e); }
+  upd.whatsappStatus = sendWhatsApp_(order, ownerLang);
+  upd.ref = order.ref;
+  if (log.length) upd.log = order.createdAt + " new\n" + log.join("\n");
+  writeRecord_("Orders", upd);
+  return upd;
+}
+
+function sendWhatsApp_(order, lang) {
+  var phone = prop_("CALLMEBOT_PHONE"), key = prop_("CALLMEBOT_APIKEY");
+  if (!phone || !key) return "not configured";
+  var q = order.quote, c = order.customer;
+  var msg = "🛎 New Al Jalilah order " + order.ref + "\n" + c.name + " · " + c.phone + (c.whatsapp ? " · WA " + c.whatsapp : "") +
+    "\n" + tr_(c.areaName, "en") + " – " + c.neighborhood + "\n" + c.address + "\nDelivery: " + c.date + (c.time ? " " + c.time : "") +
+    "\n\n" + summary_(q, "en") + "\n\nSubtotal " + money_(q.subtotal) + (q.discount ? "\nDiscount " + q.discount.code + " −" + money_(q.discount.amount) : "") +
+    "\nDelivery " + (q.delivery.tbc ? "to be confirmed" : q.delivery.free ? "FREE" : money_(q.delivery.fee)) + "\nTOTAL " + money_(q.total) +
+    (order.gift ? "\nGift: " + tr_(order.gift.title, "en") : "") + (c.notes ? "\nNotes: " + c.notes : "") + "\nPDF invoice sent by email.";
+  try {
+    var r = UrlFetchApp.fetch("https://api.callmebot.com/whatsapp.php?phone=" + encodeURIComponent(phone) + "&apikey=" + encodeURIComponent(key) +
+      "&text=" + encodeURIComponent(msg.slice(0, 1500)), { muteHttpExceptions: true });
+    return (r.getResponseCode() === 200 ? "sent " : "FAILED " + r.getResponseCode() + " ") + nowStr_();
+  } catch (e) { return "FAILED: " + e; }
+}
+
+function ownerEmailText_(o, lang) {
+  var q = o.quote, c = o.customer;
+  return "New order " + o.ref + " (" + o.invoiceNo + ")\n" + o.createdAt + "\n\n" + c.name + "\n" + c.phone + (c.whatsapp ? " / WhatsApp " + c.whatsapp : "") +
+    "\n" + tr_(c.areaName, lang) + " – " + c.neighborhood + "\n" + c.address + "\nPreferred delivery: " + c.date + " " + c.time + "\n\n" + summary_(q, lang) +
+    "\n\nSubtotal: " + money_(q.subtotal) + (q.discount ? "\nDiscount (" + q.discount.code + "): -" + money_(q.discount.amount) : "") +
+    "\nDelivery: " + (q.delivery.tbc ? "to be confirmed" : q.delivery.free ? "FREE" : money_(q.delivery.fee)) + "\nTOTAL: " + money_(q.total) +
+    (o.gift ? "\nRamadan gift: " + tr_(o.gift.title, lang) : "") + (c.notes ? "\n\nNotes: " + c.notes : "") + "\n\nCustomer language: " + o.lang;
+}
+function esc_(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
+function ownerEmailHtml_(o, lang) {
+  var q = o.quote, c = o.customer, ui = readUI_(), gold = "#A57F56";
+  var row = function (k, v) { return "<tr><td style='padding:6px 10px;color:#7A6A58;font-size:13px;white-space:nowrap'>" + esc_(k) + "</td><td style='padding:6px 10px;font-size:14px'>" + v + "</td></tr>"; };
+  var waNum = (c.whatsapp || c.phone).replace(/[^\d]/g, "").replace(/^00/, "").replace(/^0/, "962");
+  var lines = q.lines.map(function (l) {
+    return "<tr><td style='padding:8px 10px;border-bottom:1px solid #eadfcd'>" + esc_(tr_(l.name, lang)) + "<br><span style='color:#7A6A58;font-size:12px'>" + esc_(tr_(l.size, lang)) + "</span></td>" +
+      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:center'>" + l.qty + " " + esc_(unitLabel_(ui, l.unit, lang)) + "</td>" +
+      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:right'>" + money_(l.price) + "</td>" +
+      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:right'>" + money_(l.total) + "</td></tr>";
+  }).join("");
+  var tot = function (k, v, b) { return "<tr><td colspan='3' style='padding:6px 10px;text-align:right;" + (b ? "font-weight:bold;font-size:16px" : "color:#7A6A58") + "'>" + esc_(k) + "</td><td style='padding:6px 10px;text-align:right;" + (b ? "font-weight:bold;font-size:16px" : "") + "'>" + v + "</td></tr>"; };
+  return "<div style='font-family:Georgia,serif;background:#FAF6EF;padding:24px;color:#2E241B'><div style='max-width:680px;margin:0 auto;background:#fff;border:1px solid #e3cba6'>" +
+    "<div style='background:#141412;color:#E3CBA6;padding:18px 24px;letter-spacing:3px;font-size:13px'>AL JALILAH · NEW ONLINE ORDER</div><div style='padding:22px 24px'>" +
+    "<div style='font-size:26px;color:" + gold + "'>" + esc_(o.ref) + "</div><div style='color:#7A6A58;font-size:13px;margin:4px 0 16px'>" + esc_(o.invoiceNo) + " · " + esc_(o.createdAt) + " · customer language: " + esc_(o.lang) + "</div>" +
+    "<table style='border-collapse:collapse;width:100%'>" + row("Customer", "<b>" + esc_(c.name) + "</b>") +
+    row("Mobile", "<a href='tel:" + esc_(c.phone) + "'>" + esc_(c.phone) + "</a>") + (c.whatsapp ? row("WhatsApp", esc_(c.whatsapp)) : "") +
+    row("Area", esc_(tr_(c.areaName, lang)) + " – " + esc_(c.neighborhood)) + row("Address", esc_(c.address)) +
+    row("Preferred delivery", esc_(c.date) + (c.time ? " · " + esc_(c.time) : "")) + (c.notes ? row("Notes", "<i>" + esc_(c.notes) + "</i>") : "") +
+    (o.gift ? row("Ramadan gift", "<b>" + esc_(tr_(o.gift.title, lang)) + "</b>") : "") + "</table>" +
+    "<table style='border-collapse:collapse;width:100%;margin-top:18px;font-size:14px'><tr style='background:#F4EDE2'><th style='padding:8px 10px;text-align:left'>Item</th><th style='padding:8px 10px'>Qty</th><th style='padding:8px 10px;text-align:right'>Price</th><th style='padding:8px 10px;text-align:right'>Total</th></tr>" +
+    lines + tot("Subtotal", money_(q.subtotal)) + (q.discount ? tot("Discount (" + q.discount.code + ")", "−" + money_(q.discount.amount)) : "") +
+    tot("Delivery", q.delivery.tbc ? "To be confirmed" : q.delivery.free ? "FREE (" + (q.delivery.reason === "code" ? "promo code" : "order above JOD " + q.delivery.freeOver) + ")" : money_(q.delivery.fee)) +
+    tot("TOTAL", money_(q.total), true) + "</table>" +
+    "<p style='margin-top:20px'><a style='background:#A57F56;color:#141412;padding:10px 16px;text-decoration:none' href='https://wa.me/" + waNum + "'>WhatsApp the customer</a></p>" +
+    "<p style='color:#7A6A58;font-size:12px'>The PDF invoice is attached. Manage this order in your dashboard: " + esc_(prop_("SITE_URL")) + "/admin.html</p></div></div></div>";
+}
+
+/* PDF invoice built as a Google Doc (full Arabic RTL support), saved privately in Drive */
+function invoicePdf_(o, lang) {
+  var ui = readUI_(), q = o.quote, c = o.customer, rtl = lang === "ar";
+  var M = function (x) { return (rtl ? "\u200E" : "") + money_(x); }, LRM = rtl ? "\u200E" : "";
+  var t = function (k, vars) { var s = tr_(ui[k], lang) || k; Object.keys(vars || {}).forEach(function (v) { s = s.split("{" + v + "}").join(vars[v]); }); return s; };
+  var serif = rtl ? "Amiri" : "Cormorant Garamond", sans = rtl ? "Amiri" : "Jost", gold = "#A57F56", ink = "#2E241B", muted = "#7A6A58";
+  var doc = DocumentApp.create("Invoice " + o.invoiceNo + " " + lang), body = doc.getBody();
+  body.setPageWidth(595.28).setPageHeight(841.89).setMarginTop(40).setMarginBottom(40).setMarginLeft(46).setMarginRight(46);
+  var para = function (text, size, color, font, align, bold, after) {
+    var p = body.appendParagraph(text || "");
+    p.setLeftToRight(!rtl).setAlignment(align || (rtl ? DocumentApp.HorizontalAlignment.RIGHT : DocumentApp.HorizontalAlignment.LEFT)).setSpacingAfter(after == null ? 4 : after).setSpacingBefore(0);
+    var tx = p.editAsText(); if (text) tx.setFontSize(size || 10).setForegroundColor(color || ink).setFontFamily(font || sans).setBold(!!bold);
+    return p;
+  };
+  var first = body.getParagraphs()[0];
+  var logo = logoBlob_();
+  if (logo) { var img = first.appendInlineImage(logo); var w = 170; img.setHeight(Math.round(w * img.getHeight() / img.getWidth())).setWidth(w); first.setAlignment(DocumentApp.HorizontalAlignment.CENTER); }
+  para("AL JALILAH – " + (rtl ? "الضيافة العربية" : "ARABIAN HOSPITALITY"), 9, gold, rtl ? "Amiri" : "Jost", DocumentApp.HorizontalAlignment.CENTER, false, 14);
+  para(t("inv.title").toUpperCase(), 22, ink, serif, DocumentApp.HorizontalAlignment.CENTER, false, 10);
+
+  var meta = [[t("inv.no"), o.invoiceNo], [t("done.ref"), o.ref], [t("inv.date"), o.createdAt], [t("inv.status"), t("inv.pending")]];
+  var cust = [[t("inv.billTo"), c.name], [t("f.phone"), LRM + c.phone]].concat(c.whatsapp ? [[t("contact.whatsapp"), LRM + c.whatsapp]] : [])
+    .concat([[t("f.area"), tr_(c.areaName, lang) + " – " + c.neighborhood], [t("f.address"), c.address], [t("inv.preferred"), c.date + (c.time ? " · " + c.time : "")]]);
+  kvTable_(body, meta.concat(cust), rtl, sans, muted, ink);
+
+  var head = [t("inv.item"), t("inv.qty"), t("inv.unitPrice"), t("inv.lineTotal")];
+  var rows = q.lines.map(function (l) { return [tr_(l.name, lang) + "\n" + tr_(l.size, lang), l.qty + " " + unitLabel_(ui, l.unit, lang), M(l.price), M(l.total)]; });
+  var data = [head].concat(rows);
+  if (rtl) data = data.map(function (r) { return r.slice().reverse(); });
+  body.appendParagraph("").setSpacingAfter(2);
+  var tb = body.appendTable(data);
+  tb.setBorderColor("#E3CBA6").setBorderWidth(0.5);
+  for (var r = 0; r < tb.getNumRows(); r++) {
+    var tr = tb.getRow(r);
+    for (var ci = 0; ci < tr.getNumCells(); ci++) {
+      var cell = tr.getCell(ci); cell.setPaddingTop(5).setPaddingBottom(5).setPaddingLeft(6).setPaddingRight(6);
+      if (r === 0) cell.setBackgroundColor("#F4EDE2");
+      var logical = rtl ? 3 - ci : ci;
+      for (var k = 0; k < cell.getNumChildren(); k++) {
+        var p = cell.getChild(k).asParagraph(); p.setLeftToRight(!rtl);
+        p.setAlignment(logical === 0 ? (rtl ? DocumentApp.HorizontalAlignment.RIGHT : DocumentApp.HorizontalAlignment.LEFT) : logical === 1 ? DocumentApp.HorizontalAlignment.CENTER : (rtl ? DocumentApp.HorizontalAlignment.LEFT : DocumentApp.HorizontalAlignment.RIGHT));
+        p.editAsText().setFontFamily(sans).setFontSize(r === 0 ? 8.5 : 9.5).setForegroundColor(r === 0 ? gold : ink).setBold(false);
+      }
+    }
+  }
+  var del = q.delivery.tbc ? t("order.tbc") : q.delivery.free ? t("order.free") : M(q.delivery.fee);
+  var tots = [[t("order.subtotal"), M(q.subtotal)]];
+  if (q.discount) tots.push([t("inv.discountCode", { code: q.discount.code }), LRM + "− " + money_(q.discount.amount)]);
+  tots.push([t("order.delivery"), del]);
+  if (q.delivery.free) tots.push(["", q.delivery.reason === "code" ? t("order.freeByCode") : t("order.freeEarned", { area: tr_(c.areaName, lang), amount: q.delivery.freeOver })]);
+  tots.push([t("inv.totalDue"), M(q.total)]);
+  body.appendParagraph("").setSpacingAfter(2);
+  kvTable_(body, tots, rtl, sans, muted, ink, true);
+  if (o.gift) { para(t("inv.gift"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(tr_(o.gift.title, lang) + " — " + tr_(o.gift.text, lang), 10, ink, serif); }
+  if (c.notes) { para(t("inv.notes"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(c.notes, 10, ink, serif); }
+  if (q.lines.some(function (l) { return l.weightRange; })) para(t("order.weightNote"), 8.5, muted, sans).setSpacingBefore(8);
+  para(t("checkout.notice"), 8.5, muted, sans).setSpacingBefore(14);
+  para(t("inv.terms"), 8.5, muted, sans);
+  var b = readSettings_().business || {};
+  para([b.phone, b.instagram, b.website].filter(Boolean).join("  ·  "), 8.5, gold, "Jost", DocumentApp.HorizontalAlignment.CENTER).setSpacingBefore(16);
+  para(t("inv.thanks"), 12, ink, serif, DocumentApp.HorizontalAlignment.CENTER);
+  doc.saveAndClose();
+  var pdf = DriveApp.getFileById(doc.getId()).getAs("application/pdf").setName("AlJalilah-" + o.invoiceNo + "-" + o.ref + "-" + lang.toUpperCase() + ".pdf");
+  var file = folder_("INVOICE_FOLDER_ID", "Al Jalilah – Invoices").createFile(pdf);
+  DriveApp.getFileById(doc.getId()).setTrashed(true);
+  return file;
+}
+function kvTable_(body, rows, rtl, font, muted, ink, totals) {
+  var START = rtl ? DocumentApp.HorizontalAlignment.RIGHT : DocumentApp.HorizontalAlignment.LEFT;
+  var END = rtl ? DocumentApp.HorizontalAlignment.LEFT : DocumentApp.HorizontalAlignment.RIGHT;
+  var data = rows.map(function (r) { return rtl ? [r[1], r[0]] : [r[0], r[1]]; });
+  var tb = body.appendTable(data); tb.setBorderWidth(0);
+  for (var r = 0; r < tb.getNumRows(); r++) {
+    var last = totals && r === tb.getNumRows() - 1;
+    for (var ci = 0; ci < 2; ci++) {
+      var cell = tb.getRow(r).getCell(ci), isKey = rtl ? ci === 1 : ci === 0;
+      cell.setPaddingTop(2).setPaddingBottom(2).setPaddingLeft(4).setPaddingRight(4);
+      if (last) cell.setBackgroundColor("#F4EDE2");
+      for (var k = 0; k < cell.getNumChildren(); k++) {
+        var p = cell.getChild(k).asParagraph(); p.setLeftToRight(!rtl);
+        p.setAlignment(totals ? END : START);
+        var tx = p.editAsText(); if (tx.getText()) tx.setFontFamily(font).setFontSize(last ? 12 : 9.5).setForegroundColor(isKey && !last ? muted : ink).setBold(!!last);
+      }
+    }
+  }
+  if (!totals) tb.setColumnWidth(rtl ? 1 : 0, 150);
+  return tb;
+}
+function logoBlob_() {
+  var id = prop_("LOGO_FILE_ID");
+  try { if (id) return DriveApp.getFileById(id).getBlob(); } catch (e) { }
+  var site = prop_("SITE_URL"); if (!site) return null;
+  try {
+    var blob = UrlFetchApp.fetch(site.replace(/\/$/, "") + "/assets/al-jalilah-logo-gold.png").getBlob().setName("al-jalilah-logo.png");
+    var f = folder_("INVOICE_FOLDER_ID", "Al Jalilah – Invoices").createFile(blob); setProp_("LOGO_FILE_ID", f.getId());
+    return f.getBlob();
+  } catch (e) { console.error("logo: " + e); return null; }
+}
+function folder_(prop, name) {
+  var id = prop_(prop);
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { } }
+  var f = DriveApp.createFolder(name); setProp_(prop, f.getId()); return f;
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin API (password → session token)                                */
+/* ------------------------------------------------------------------ */
+function apiAdmin_(b) {
+  var cache = CacheService.getScriptCache();
+  if (b.op === "login") {
+    var fails = Number(cache.get("adm:fails") || 0);
+    if (fails >= 8) return { ok: false, error: "LOCKED", message: "Too many attempts. Wait 15 minutes." };
+    var pw = prop_("ADMIN_PASSWORD");
+    if (!pw || pw.length < 10) return { ok: false, error: "NO_PASSWORD", message: "Set ADMIN_PASSWORD (10+ characters) in Script Properties." };
+    if (!safeEq_(String(b.password || ""), pw)) { cache.put("adm:fails", String(fails + 1), 900); Utilities.sleep(800); return { ok: false, error: "WRONG_PASSWORD" }; }
+    var tok = rand_(40); cache.put("adm:" + tok, "1", 21600);
+    return { ok: true, token: tok };
+  }
+  if (!b.token || !cache.get("adm:" + b.token)) return { ok: false, error: "AUTH" };
+  cache.put("adm:" + b.token, "1", 21600);                                     // sliding 6-hour session
+  var r = b.record || {};
+  switch (b.op) {
+    case "logout": cache.remove("adm:" + b.token); return { ok: true };
+    case "data": return { ok: true, catalog: fullCatalog_(), discounts: readTable_("Discounts"), orders: recentOrders_(b.limit || 400), statuses: STATUSES,
+      config: { email: !!prop_("OWNER_EMAIL"), whatsapp: !!(prop_("CALLMEBOT_PHONE") && prop_("CALLMEBOT_APIKEY")), site: prop_("SITE_URL") } };
+    case "orders": return { ok: true, orders: recentOrders_(b.limit || 400) };
+    case "saveCategory": need_(r.id); writeRecord_("Categories", pick_(r, "Categories")); bump_(); return { ok: true };
+    case "saveDish": need_(r.id); need_(r.category); writeRecord_("Dishes", pick_(r, "Dishes")); bump_(); return { ok: true };
+    case "saveItem":
+      need_(r.id); need_(r.dish);
+      var exists = readTable_("Items").some(function (i) { return i.id === r.id; });
+      if ((r.hasOwnProperty("price") || !exists) && !(r.price !== "" && r.price !== null && Number(r.price) >= 0)) throw new Error("Price must be a number");
+      writeRecord_("Items", pick_(r, "Items")); bump_(); return { ok: true };
+    case "deleteItem": deleteRecord_("Items", b.id); bump_(); return { ok: true };
+    case "deleteDish": readTable_("Items").filter(function (i) { return i.dish === b.id; }).forEach(function (i) { deleteRecord_("Items", i.id); }); deleteRecord_("Dishes", b.id); bump_(); return { ok: true };
+    case "saveDiscount":
+      need_(r.code); r.code = String(r.code).trim().toUpperCase();
+      if (["percent", "fixed", "free_delivery", "offer"].indexOf(r.type) < 0) throw new Error("Unknown discount type");
+      if (r.type === "percent" || r.type === "offer") { if (!(Number(r.value) > 0 && Number(r.value) <= 100)) throw new Error("Percentage must be 1–100"); }
+      writeRecord_("Discounts", pick_(r, "Discounts")); return { ok: true };
+    case "deleteDiscount": deleteRecord_("Discounts", b.code); return { ok: true };
+    case "saveSetting":
+      if (["languages", "ordering", "delivery", "gift", "business", "currency", "defaultLang"].indexOf(b.key) < 0) throw new Error("Unknown setting");
+      writeSetting_(b.key, b.value); return { ok: true };
+    case "saveUI": saveUI_(b.key, b.values || {}); bump_(); return { ok: true };
+    case "addLanguage": addLanguage_(b.code, b.name, b.dir); bump_(); return { ok: true };
+    case "setStatus":
+      if (STATUSES.indexOf(b.status) < 0) throw new Error("Unknown status");
+      var row = getOrderRow_(b.ref); if (!row) throw new Error("Order not found");
+      writeRecord_("Orders", { ref: b.ref, status: b.status, log: (row.log ? row.log + "\n" : "") + nowStr_() + " " + b.status });
+      return { ok: true };
+    case "invoicePdf": return invoiceForAdmin_(b.ref, b.lang);
+    case "resend": var o = getOrderRow_(b.ref); if (!o) throw new Error("Order not found"); return { ok: true, result: notify_(JSON.parse(o.json)) };
+    case "uploadImage": return { ok: true, url: uploadImage_(b.name, b.mime, b.data) };
+    case "testNotify": return { ok: true, result: testNotify_() };
+    default: return { ok: false, error: "UNKNOWN_OP" };
+  }
+}
+function need_(v) { if (v === undefined || v === null || String(v).trim() === "") throw new Error("Missing required field"); }
+function pick_(r, table) {
+  var def = TABLES[table], o = {};
+  def.cols.concat(def.i18n || []).forEach(function (k) { if (r.hasOwnProperty(k)) o[k] = r[k]; });
+  return o;
+}
+function safeEq_(a, b) {
+  var ha = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, a), hb = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b), d = 0;
+  for (var i = 0; i < ha.length; i++) d |= ha[i] ^ hb[i];
+  return d === 0;
+}
+function recentOrders_(limit) {
+  return readTable_("Orders", limit).reverse().map(function (o) {
+    var j = {}; try { j = JSON.parse(o.json); } catch (e) { }
+    return { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: o.status, lang: o.lang, customer: j.customer, quote: j.quote, gift: j.gift,
+      viewKey: o.viewKey, emailStatus: o.emailStatus, whatsappStatus: o.whatsappStatus, log: o.log, hasPdf: !!o.pdfId };
+  });
+}
+function invoiceForAdmin_(ref, lang) {
+  var row = getOrderRow_(ref); if (!row) throw new Error("Order not found");
+  var o = JSON.parse(row.json), id = (lang && lang !== o.lang) ? "" : row.pdfId, file = null;
+  if (id) { try { file = DriveApp.getFileById(id); } catch (e) { file = null; } }
+  if (!file) file = invoicePdf_(o, lang || o.lang);
+  return { ok: true, filename: file.getName(), base64: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+function uploadImage_(name, mime, data) {
+  if (!/^image\/(jpeg|png|webp)$/.test(String(mime))) throw new Error("Use a JPEG, PNG or WebP image");
+  var bytes = Utilities.base64Decode(String(data || ""));
+  if (bytes.length > 4 * 1024 * 1024) throw new Error("Image is larger than 4 MB");
+  var f = folder_("IMAGE_FOLDER_ID", "Al Jalilah – Menu Images").createFile(Utilities.newBlob(bytes, mime, String(name || "dish").slice(0, 60)));
+  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return "https://lh3.googleusercontent.com/d/" + f.getId();
+}
+function saveUI_(key, values) {
+  if (!key) throw new Error("Missing key");
+  var sh = sheet_("UI"), v = sh.getDataRange().getValues(), head = v[0].map(String), row = -1;
+  for (var r = 1; r < v.length; r++) if (v[r][0] === key) { row = r + 1; break; }
+  if (row < 0) { row = sh.getLastRow() + 1; sh.getRange(row, 1).setValue(key); }
+  Object.keys(values).forEach(function (l) {
+    var c = head.indexOf(l);
+    if (c < 0) { head.push(l); c = head.length - 1; sh.getRange(1, c + 1).setValue(l); }
+    sh.getRange(row, c + 1).setValue(values[l]);
+  });
+}
+function addLanguage_(code, name, dir) {
+  code = String(code || "").toLowerCase();
+  if (!/^[a-z]{2,3}$/.test(code)) throw new Error("Use a 2-letter language code, e.g. de");
+  var s = readSettings_(), list = s.languages || [];
+  if (list.some(function (l) { return l.code === code; })) throw new Error("Language already exists");
+  list.push({ code: code, name: String(name || code), dir: dir === "rtl" ? "rtl" : "ltr" });
+  writeSetting_("languages", list);
+  var sh = sheet_("UI"); sh.getRange(1, sh.getLastColumn() + 1).setValue(code);
+}
+function testNotify_() {
+  var to = prop_("OWNER_EMAIL"), out = {};
+  try { MailApp.sendEmail(to, "Al Jalilah – test notification", "Your ordering system can send you emails. " + nowStr_()); out.email = "sent to the owner address"; } catch (e) { out.email = "FAILED: " + e; }
+  var phone = prop_("CALLMEBOT_PHONE"), key = prop_("CALLMEBOT_APIKEY");
+  if (phone && key) {
+    try { var r = UrlFetchApp.fetch("https://api.callmebot.com/whatsapp.php?phone=" + encodeURIComponent(phone) + "&apikey=" + encodeURIComponent(key) + "&text=" + encodeURIComponent("Al Jalilah – test WhatsApp notification ✓"), { muteHttpExceptions: true }); out.whatsapp = "HTTP " + r.getResponseCode(); }
+    catch (e) { out.whatsapp = "FAILED: " + e; }
+  } else out.whatsapp = "not configured";
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* One-time setup – run from the editor:  Run ▸ setup                  */
+/* ------------------------------------------------------------------ */
+function setup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error("Open this script from the Google Sheet (Extensions ▸ Apps Script).");
+  setProp_("SHEET_ID", ss.getId());
+  var site = prop_("SITE_URL");
+  if (!site) throw new Error("First add SITE_URL in Project Settings ▸ Script Properties.");
+  var seed = JSON.parse(UrlFetchApp.fetch(site.replace(/\/$/, "") + "/data/catalog.json").getContentText());
+  var langs = seed.settings.languages.map(function (l) { return l.code; });
+  var mk = function (name, head) {
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    if (sh.getLastRow() > 1) return null;                               // never overwrite existing data
+    sh.clear(); sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight("bold").setBackground("#F4EDE2"); sh.setFrozenRows(1);
+    return sh;
+  };
+  var heads = function (t) { var d = TABLES[t], h = d.cols.slice(); (d.i18n || []).forEach(function (f) { langs.forEach(function (l) { h.push(f + "_" + l); }); }); return h; };
+  var fill = function (t, rows) {
+    var sh = mk(t, heads(t)); if (!sh || !rows.length) return;
+    var h = heads(t), d = TABLES[t];
+    var vals = rows.map(function (r) {
+      return h.map(function (k) {
+        var m = k.match(/^([a-zA-Z]+)_([a-z]{2,3})$/);
+        if (m && d.i18n && d.i18n.indexOf(m[1]) >= 0) return r[m[1]] && r[m[1]][m[2]] != null ? r[m[1]][m[2]] : "";
+        if (d.json && d.json.indexOf(k) >= 0) return r[k] == null ? "" : JSON.stringify(r[k]);
+        var v = r[k]; return v === undefined || v === null ? "" : v;
+      });
+    });
+    sh.getRange(2, 1, vals.length, h.length).setValues(vals);
+  };
+  fill("Categories", seed.categories); fill("Dishes", seed.dishes); fill("Items", seed.items);
+  mk("Discounts", TABLES.Discounts.cols);
+  mk("Orders", TABLES.Orders.cols);
+  var st = mk("Settings", ["key", "value"]);
+  if (st) Object.keys(seed.settings).forEach(function (k) { st.appendRow([k, JSON.stringify(seed.settings[k])]); });
+  var uiSh = mk("UI", ["key"].concat(langs));
+  if (uiSh) {
+    var rows = Object.keys(seed.ui).map(function (k) { return [k].concat(langs.map(function (l) { return seed.ui[k][l] || ""; })); });
+    uiSh.getRange(2, 1, rows.length, langs.length + 1).setValues(rows);
+  }
+  var first = ss.getSheetByName("Sheet1"); if (first && ss.getSheets().length > 1 && first.getLastRow() === 0) ss.deleteSheet(first);
+  bump_();
+  folder_("INVOICE_FOLDER_ID", "Al Jalilah – Invoices");
+  var chk = DocumentApp.create("Al Jalilah – permission check"); chk.saveAndClose();   // asks for Docs permission once
+  DriveApp.getFileById(chk.getId()).setTrashed(true);
+  ["Orders", "Discounts"].forEach(function (n) { var sh = ss.getSheetByName(n); if (sh) sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setNumberFormat("@"); });
+  return "Setup complete: " + seed.items.length + " items imported.";
+}
+/* Run once after setup to check notifications (email + optional WhatsApp). */
+function testNotifications() { return JSON.stringify(testNotify_()); }

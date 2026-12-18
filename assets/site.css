@@ -1,0 +1,81 @@
+/* Additions to the approved design: language switcher, Order Online buttons,
+   multilingual / right-to-left support. Same palette, typography and spacing. */
+
+/* ---------- multilingual ---------- */
+html:lang(ar) .kicker, html:lang(ar) .note, html:lang(ar) .btn, html:lang(ar) nav.cats a, html:lang(ar) .hero .rm,
+html:lang(ar) .pgrid th.sz, html:lang(ar) .pgrid .lb-top, html:lang(ar) .plist .d, html:lang(ar) .card .n, html:lang(ar) .opt .l,
+html:lang(ar) .or span, html:lang(ar) .del .k, html:lang(ar) .del .v, html:lang(ar) .contact .k, html:lang(ar) .copy,
+html:lang(ar) small, html:lang(ar) .ord *, html:lang(ar) .adm * {letter-spacing:0!important;text-transform:none!important}
+html:lang(ar) .hero .rm{margin-right:0;font-size:clamp(22px,6vw,32px)}
+html:lang(ar) .cat-head p, html:lang(ar) .hero .k, html:lang(ar) .gift .lead, html:lang(ar) .opt .x, html:lang(ar) .gift .closing,
+html:lang(ar) .contactsec .ctat, html:lang(ar) .ordercta p{font-style:normal}
+html:lang(ar) .plist .n{font-size:22px}
+html:lang(ar) .kicker{font-size:13px}
+html:lang(ar) .cat-head h2{line-height:1.25}
+[dir=rtl] .pgrid th.sz, [dir=rtl] .pgrid td.sz{text-align:right}
+[dir=rtl] small{margin-left:0;margin-right:5px}
+[dir=rtl] .hero .rm{margin-right:0;margin-left:-.6em}
+html:lang(ar) [dir=rtl] .hero .rm{margin-left:0}
+bdi, .ltr{unicode-bidi:isolate;direction:ltr}
+.del .v{white-space:normal;text-wrap:balance}
+.del .v + .v{font-size:clamp(12px,3.2vw,16px);color:var(--gold3);margin-top:8px}
+
+/* ---------- nav: categories + language + order ---------- */
+nav.cats .bar{display:flex;align-items:center;max-width:1120px;margin:0 auto}
+nav.cats .bar .row{flex:1;min-width:0;max-width:none;margin:0}
+nav.cats .tools{flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 4px}
+[dir=rtl] nav.cats .tools{padding:0 4px 0 12px}
+nav.cats .tools .go{font-family:var(--sans);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;text-decoration:none;
+  background:var(--gold);color:var(--ink);padding:9px 14px;border-radius:999px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+nav.cats .tools .go:hover{background:var(--gold2)}
+.cnt{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:9px;background:var(--ink);color:var(--gold3);font-size:10.5px;letter-spacing:0;padding:0 5px}
+.cnt:empty{display:none}
+
+.lang{position:relative}
+.lang-btn{font-family:var(--sans);font-size:12px;letter-spacing:.08em;color:var(--gold3);background:none;border:1px solid rgba(165,127,86,.55);
+  border-radius:999px;padding:8px 11px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.lang-btn:hover,.lang-btn[aria-expanded=true]{border-color:var(--gold);color:var(--cream)}
+.lang-btn svg{width:15px;height:15px}.lang-btn .car{width:9px;height:9px}
+.lang-list{position:absolute;top:calc(100% + 8px);inset-inline-end:0;min-width:170px;list-style:none;background:var(--ink);border:1px solid var(--gold);
+  padding:6px;z-index:60;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.lang-list button{display:block;width:100%;text-align:start;font-family:var(--sans);font-size:14px;color:var(--gold3);background:none;border:0;padding:10px 12px;cursor:pointer}
+.lang-list button[lang=ar]{font-family:"Plex Arabic",var(--sans)}
+.lang-list button:hover,.lang-list button:focus{background:rgba(165,127,86,.2);color:var(--cream);outline:none}
+.lang-list [aria-selected=true] button{color:var(--gold2)}
+.lang-list [aria-selected=true] button::after{content:" ✓"}
+.hero .langtop{position:absolute;top:16px;inset-inline-end:16px;z-index:5}
+@media(max-width:640px){
+  nav.cats .tools .lang-btn span{display:none}
+  nav.cats .tools .go .lbl{display:none}
+  nav.cats .tools .go{padding:9px 11px}
+}
+
+/* ---------- Order Online buttons ---------- */
+.btn svg{width:15px;height:15px}
+.hero .cta .btn.order{background:var(--gold);color:var(--ink);border-color:var(--gold)}
+.hero .cta .btn.order:hover{background:var(--gold2)}
+.ordercta{margin:36px auto 0;max-width:620px;text-align:center}
+.ordercta p{font-style:italic;font-size:19px;color:var(--gold3);margin-bottom:16px}
+.cream .ordercta p,.cat:not(.dark) .ordercta p{color:var(--muted)}
+.fab{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));inset-inline-end:16px;z-index:40;font-family:var(--sans);font-size:12px;letter-spacing:.2em;
+  text-transform:uppercase;text-decoration:none;background:var(--gold);color:var(--ink);padding:14px 18px;border-radius:999px;display:flex;align-items:center;gap:8px;
+  box-shadow:0 10px 30px rgba(0,0,0,.35);transform:translateY(120px);transition:transform .35s ease}
+.fab.on{transform:none}
+.fab svg{width:17px;height:17px}
+@media(min-width:900px){.fab{display:none}}
+
+/* menu details */
+.pgrid td.off, .plist li.off .p{text-decoration:line-through;opacity:.5}
+.plist .tag{font-family:var(--sans);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#a0522d;margin-top:4px}
+.minnote{text-align:center;margin-top:18px;font-family:var(--sans);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
+.foot .btn.order{background:var(--gold);color:var(--ink)}
+.dlnote{font-family:var(--sans);font-size:11px;color:var(--muted);margin-top:10px;letter-spacing:.06em}
+.hero h1.rm{font-weight:400;line-height:1.2}
+nav.cats .tools .go svg{width:15px;height:15px;flex:none}
+/* long words (Bulgarian, Russian, Ukrainian…) must never push the page sideways */
+.layout{grid-template-columns:minmax(0,1fr)}
+.layout > *,.twocol > *{min-width:0}
+.cat-head h2,.gift h2,.contactsec h2,.kicker,.plist .n,.card .dd,.opt .t{overflow-wrap:break-word;hyphens:auto}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card .n{overflow-wrap:anywhere;hyphens:auto}
+@media(max-width:360px){.card .p{font-size:32px}}

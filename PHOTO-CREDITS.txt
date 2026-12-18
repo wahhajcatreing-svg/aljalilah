@@ -1,0 +1,50 @@
+AL JALILAH – RAMADAN MENU · PHOTO SOURCES
+=========================================
+
+All food and atmosphere photographs come from Pexels (pexels.com).
+Under the Pexels licence they are free for commercial use, with no
+attribution required and no watermarks. The Al Jalilah logo is your own file.
+
+Please note:
+- These are stock photographs. They show dishes of the same type,
+  not food prepared by Al Jalilah.
+- For the best result, replace them over time with photos of your
+  own dishes. Just keep the same file name, or change the name in
+  data/menu-data.js.
+- No royalty-free photo of genuine Jordanian Mansaf could be found.
+  The Mansaf pages are therefore typography-led. When you have your
+  own Mansaf photo, save it as img/mansaf.jpg and write
+  photo: "img/mansaf.jpg" in the Mansaf category of data/menu-data.js.
+
+File in img/                Pexels photo page
+--------------------------  ------------------------------------------
+lantern-night.jpg           https://www.pexels.com/photo/2233399/
+dates-lantern.jpg           https://www.pexels.com/photo/8726383/
+arabic-coffee.jpg           https://www.pexels.com/photo/30146018/
+dallah-gold.jpg             https://www.pexels.com/photo/40235682/
+mandi-platter.jpg           https://www.pexels.com/photo/7426867/
+kabsa-chicken.jpg           https://www.pexels.com/photo/17650197/
+kabsa-lamb.jpg              https://www.pexels.com/photo/17650198/
+rice-meat-green.jpg         https://www.pexels.com/photo/17696654/
+lamb-shank-rice.jpg         https://www.pexels.com/photo/36984982/
+arabian-feast-table.jpg     https://www.pexels.com/photo/7426864/
+freekeh-lamb.jpg            https://www.pexels.com/photo/37287545/
+vermicelli-rice.jpg         https://www.pexels.com/photo/8994586/
+hummus-trio.jpg             https://www.pexels.com/photo/14930645/
+fattoush.jpg                https://www.pexels.com/photo/38399725/
+grape-leaves.jpg            https://www.pexels.com/photo/27294718/
+mutabbal-baba.jpg           https://www.pexels.com/photo/15108363/
+chicken-rice-platter.jpg    https://www.pexels.com/photo/40941274/
+kunafa.jpg                  https://www.pexels.com/photo/36691304/
+
+Spare photos, not currently used (ready if you want to swap):
+chicken-mandi.jpg           https://www.pexels.com/photo/18698231/
+lamb-feast-hands.jpg        https://www.pexels.com/photo/27359375/
+kunafa-pull.jpg             https://www.pexels.com/photo/37140467/
+kunafa-cheese.jpg           https://www.pexels.com/photo/19559294/
+lantern-glow.jpg            https://www.pexels.com/photo/323340/
+mezze-board.jpg             https://www.pexels.com/photo/14930572/
+mezze-platter.jpg           https://www.pexels.com/photo/29253330/
+tabbouleh.jpg               https://www.pexels.com/photo/7624858/
+pickles.jpg                 https://www.pexels.com/photo/33984949/
+rice-closeup.jpg            https://www.pexels.com/photo/39493672/
