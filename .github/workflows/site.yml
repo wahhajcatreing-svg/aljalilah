@@ -44,7 +44,7 @@ jobs:
       - name: Build menu PDFs
         if: steps.check.outputs.skip != 'true'
         run: |
-          npm install --no-save playwright@1.49.1
+          npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
           node tools/build-pdf.js
       - name: Package site
