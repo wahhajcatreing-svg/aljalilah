@@ -90,19 +90,32 @@ const api = (body) => fetch(BASE + "/api", { method: "POST", body: JSON.stringif
   await page.click("#send");
   await page.waitForSelector(".done", { timeout: 15000 });
   const ref = (await page.locator(".done .ref b").innerText()).trim();
-  ok(/^AJ-\d{6}-[A-Z0-9]{4}$/.test(ref), "order placed – reference " + ref);
+  ok(/^\d{8}$/.test(ref) && ref.endsWith("01"), "order placed – number " + ref + " (YYMMDDNN)");
   const box = g.outbox[g.outbox.length - 1];
-  ok(box && box.to === "owner@private.test" && box.subject.includes(ref) && box.attachments.length >= 1, "owner email sent with PDF invoice attached");
+  ok(box && box.to === "owner@private.test" && box.subject.includes(ref) && box.htmlBody.includes("dir='rtl'") && !/JOD|\d+\.\d{3}/.test(box.htmlBody.replace(/<[^>]+>/g, " ")), "owner email sent – Arabic, no prices");
   ok(await page.evaluate(() => JSON.parse(localStorage.getItem("aj.cart") || "[]").length) === 0, "cart cleared after order");
   // invoice
   const [inv] = await Promise.all([ctx.waitForEvent("page"), page.click(".done .acts a.go2:not(.alt)")]);
   await inv.waitForSelector(".sheet", { timeout: 15000 });
   const it = await inv.locator(".sheet").innerText();
-  ok(it.includes(ref) && it.includes("INV-") && it.includes("E2E Customer") && it.includes("RAMADAN10") && it.includes("275.000") && it.includes("Kunafa"), "customer invoice shows ref, items, code, total, gift");
+  ok(it.includes(ref) && !it.includes("INV-") && it.includes("E2E Customer") && it.includes("RAMADAN10") && it.includes("275.000") && it.includes("Kunafa"), "customer invoice shows ref, items, code, total, gift");
   ok(!it.includes("owner@private.test"), "invoice never shows the private owner email");
-  await inv.locator(".lang-btn").click(); await inv.locator('.lang-list [data-lang="ar"]').click(); await inv.waitForTimeout(200);
-  ok(await inv.evaluate(() => document.documentElement.dir) === "rtl" && (await inv.locator(".sheet h1").innerText()) === "فاتورة", "invoice in Arabic (RTL)");
+  ok(await inv.locator(".lang-btn").count() === 0 && (await inv.locator(".sheet h1").innerText()) === "Invoice", "English order → English invoice, no language switch");
+  const invUrl = inv.url(); await inv.goto(invUrl.replace(/lang=[a-z]+/, "lang=ar")); await inv.waitForSelector(".sheet");
+  ok((await inv.locator(".sheet h1").innerText()) === "Invoice", "?lang=ar cannot change the invoice language of an English order");
+  ok(await inv.evaluate(() => { const s = document.querySelector(".st"); return s.getBoundingClientRect().height < 50 && !!s.querySelector("span"); }), "status box: two tidy lines, no broken wrap");
   await inv.close();
+  // Arabic order → Arabic invoice; Turkish order → English invoice
+  const mk = lang => page.evaluate(async lang => { const r = await AJ.post({ action: "order", token: "lang-" + lang + "-" + Date.now(), lang, items: [{ id: "hummus--500-gr", qty: 3 }, { id: "mansaf-imported--3-kg", qty: 8 }], gift: "kunafa", customer: { name: "Lang Test", phone: "0791111111", area: "amman", neighborhood: "Abdoun", address: "Street 9", date: "2099-01-01", time: "18:00", notes: "Call on arrival." } }); return r; }, lang);
+  for (const [lang, h1, dir] of [["ar", "فاتورة", "rtl"], ["tr", "Invoice", "ltr"]]) {
+    const r = await mk(lang); const p3 = await ctx.newPage(); await p3.goto(BASE + `/invoice.html?ref=${r.ref}&k=${r.viewKey}&lang=${lang}`); await p3.waitForSelector(".sheet");
+    const info = await p3.evaluate(() => ({ dir: document.documentElement.dir || "ltr", h1: document.querySelector(".sheet h1").innerText, txt: document.querySelector(".sheet").innerText,
+      ig: [...document.querySelectorAll(".ft bdi")].map(x => x.dir + ":" + x.textContent).join("|"), over: document.documentElement.scrollWidth > innerWidth }));
+    ok(info.h1 === h1 && info.dir === dir && !info.over, lang + " order → " + (lang === "ar" ? "Arabic (RTL)" : "English") + " invoice " + r.ref);
+    ok(/3 (box|علبة)/.test(info.txt) && !/500 g box|علبة 500/.test(info.txt), lang + " invoice: quantity reads '3 " + (lang === "ar" ? "علبة" : "box") + "' (no duplicated size)");
+    ok(info.ig.includes("ltr:@Aljalilahjo") && !/>\s*JOD 300\)/.test(info.txt) && info.txt.includes(lang === "ar" ? "توصيل مجاني داخل" : "Free delivery within"), lang + " invoice: footer handles isolated, free-delivery line in words");
+    await p3.close();
+  }
   // duplicate prevention: a second order with the same token returns the same reference
   const dup = await page.evaluate(async () => { const t = "dup-test-token-123456"; const body = { action: "order", token: t, items: [{ id: "pickles--500-gr", qty: 1 }], customer: { name: "Dup Test", phone: "0791111111", area: "amman", neighborhood: "X Y", address: "Street 1", date: "2099-01-01" } };
     const a = await AJ.post(body), c = await AJ.post(body); return [a.ref, c.ref, c.duplicate]; });

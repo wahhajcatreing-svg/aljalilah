@@ -33,7 +33,7 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); 
   ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "confirmed", "status changed to Confirmed (saved in the Sheet)");
   // invoice PDF download
   const [dl] = await Promise.all([page.waitForEvent("download"), page.locator(`[data-pdf="${ord.ref}"]`).click()]);
-  ok(/INV-\d{4}-\d{5}.*\.pdf$/.test(dl.suggestedFilename()), "invoice PDF downloads: " + dl.suggestedFilename());
+  ok(dl.suggestedFilename() === "AlJalilah-Invoice-" + ord.ref + "-EN.pdf", "invoice PDF downloads (one language): " + dl.suggestedFilename());
 
   // price change
   await page.click('[data-tab="menu"]');

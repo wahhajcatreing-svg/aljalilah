@@ -268,15 +268,13 @@ function apiOrder_(b) {
     if (q.gift.eligible && !q.gift.choice) return { ok: false, error: "GIFT", quote: q };
     if (b.expectTotal != null && Math.abs(Number(b.expectTotal) - q.total) > 0.0005) return { ok: false, error: "CHANGED", quote: q };
 
-    var seq = Number(prop_("INVOICE_SEQ") || "0") + 1; setProp_("INVOICE_SEQ", seq);
-    var year = Utilities.formatDate(new Date(), TZ, "yyyy");
-    var ref = "AJ-" + Utilities.formatDate(new Date(), TZ, "yyMMdd") + "-" + rand_(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+    var ref = nextOrderNo_();                                                 // YYMMDDNN – also the invoice number
     var keep = ["en", "ar", lang, (settings.ordering && settings.ordering.ownerLang) || "en"];
     var slim = function (m) { var o = {}; if (!m || typeof m !== "object") return m; keep.forEach(function (l) { if (m[l] != null) o[l] = m[l]; }); return o; };
     q.lines.forEach(function (l) { l.name = slim(l.name); l.size = slim(l.size); });
     var giftOpt = q.gift.choice ? (settings.gift.options || []).filter(function (o) { return o.id === q.gift.choice; })[0] : null;
     order = {
-      ref: ref, invoiceNo: "INV-" + year + "-" + ("0000" + seq).slice(-5), createdAt: nowStr_(), status: "new", lang: lang,
+      ref: ref, invoiceNo: ref, createdAt: nowStr_(), status: "new", lang: lang,
       customer: { name: name, phone: phone, whatsapp: wa, area: area, areaName: areaName_(settings, area), neighborhood: hood, address: addr, date: date, time: time, notes: notes },
       quote: q, gift: giftOpt ? { id: giftOpt.id, title: giftOpt.title, text: giftOpt.text } : null,
       token: token, viewKey: rand_(24)
@@ -291,11 +289,30 @@ function apiOrder_(b) {
     });
     if (q.discount && disc) { disc.used = (Number(disc.used) || 0) + 1; writeRecord_("Discounts", { code: disc.code, used: disc.used }); }
     CacheService.getScriptCache().put("tok:" + token, ref, 21600);
-  } finally { lock.releaseLock(); }
+  } finally { try { SpreadsheetApp.flush(); } catch (e) { } lock.releaseLock(); }
 
   notify_(order);                      // invoice PDF + email + WhatsApp (errors are recorded, never lost)
   return { ok: true, ref: order.ref, invoiceNo: order.invoiceNo, viewKey: order.viewKey, quote: order.quote };
 }
+
+/* Order number = invoice number = YYMMDDNN (Amman date + running number of that day, 01, 02 …).
+   It is created inside the script lock, so two orders sent at the same moment never share a number.
+   The day counter (Script Property ORDER_SEQ) only moves forward: numbers are never reused,
+   not even for cancelled orders. After 99 orders in one day it simply continues with 100, 101 … */
+function orderNoFor_(day, last) {
+  var p = String(last || "").split(":"), n = (p[0] === day ? Number(p[1]) || 0 : 0) + 1;
+  return { n: n, no: day + (n < 10 ? "0" : "") + n };
+}
+function nextOrderNo_() {
+  var day = Utilities.formatDate(new Date(), TZ, "yyMMdd"), r = orderNoFor_(day, prop_("ORDER_SEQ"));
+  while (getOrderRow_(r.no)) r = orderNoFor_(day, day + ":" + r.n);         // safety net: never reuse a stored number
+  setProp_("ORDER_SEQ", day + ":" + r.n);
+  return r.no;
+}
+/* Invoice language rule: Arabic orders → Arabic invoice, every other language → English invoice */
+function invLang_(o) { return o && o.lang === "ar" ? "ar" : "en"; }
+/* the number shown to people: one number for new orders; older orders keep their original reference + invoice no. */
+function orderNoLabel_(o) { return o.invoiceNo && o.invoiceNo !== o.ref ? o.ref + " / " + o.invoiceNo : String(o.ref); }
 
 function str_(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max); }
 function rand_(n, abc) {
@@ -347,7 +364,7 @@ function customerInvoice_(ref, key) {
   var row = getOrderRow_(ref);
   if (!row || String(row.viewKey) !== String(key)) return { ok: false, error: "NOT_FOUND" };
   var o = JSON.parse(row.json);
-  return { ok: true, order: { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: row.status || o.status, lang: o.lang,
+  return { ok: true, order: { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: row.status || o.status, lang: o.lang, invoiceLang: invLang_(o),
     customer: o.customer, quote: o.quote, gift: o.gift }, business: readSettings_().business, ui: readUI_() };
 }
 
@@ -355,34 +372,58 @@ function customerInvoice_(ref, key) {
 /* Notifications: PDF invoice, owner email, WhatsApp (CallMeBot)       */
 /* ------------------------------------------------------------------ */
 function notify_(order) {
-  var log = [], pdfs = [], s = readSettings_(), ownerLang = (s.ordering && s.ordering.ownerLang) || "en", upd = {};
-  try {
-    var f1 = invoicePdf_(order, order.lang); pdfs.push(f1.getBlob()); upd.pdfId = f1.getId();
-    if (order.lang !== ownerLang) { var f2 = invoicePdf_(order, ownerLang); pdfs.push(f2.getBlob()); upd.pdfOwnerId = f2.getId(); }
-  } catch (e) { log.push("pdf error: " + e); console.error(e); }
+  var log = [], upd = {};
+  try { var f = invoicePdf_(order, invLang_(order)); upd.pdfId = f.getId(); }      // one invoice, in the invoice language
+  catch (e) { log.push("pdf error: " + e); console.error(e); }
   var to = prop_("OWNER_EMAIL");
   try {
     if (!to) throw new Error("OWNER_EMAIL is not set in Script Properties");
-    MailApp.sendEmail({ to: to, subject: "New order " + order.ref + " · " + money_(order.quote.total) + " · " + order.customer.name,
-      htmlBody: ownerEmailHtml_(order, ownerLang), body: ownerEmailText_(order, ownerLang), attachments: pdfs, name: "Al Jalilah Orders" });
-    upd.emailStatus = "sent " + nowStr_() + (pdfs.length ? " (" + pdfs.length + " PDF)" : " (no PDF)");
+    MailApp.sendEmail({ to: to, subject: "طلب جديد رقم " + orderNoLabel_(order) + " – " + order.customer.name,
+      htmlBody: ownerEmailHtml_(order), body: ownerEmailText_(order), name: "Al Jalilah Orders" });
+    upd.emailStatus = "sent " + nowStr_() + " (Arabic, no prices)";
   } catch (e) { upd.emailStatus = "FAILED: " + e; console.error(e); }
-  upd.whatsappStatus = sendWhatsApp_(order, ownerLang);
+  upd.whatsappStatus = sendWhatsApp_(order);
   upd.ref = order.ref;
   if (log.length) upd.log = order.createdAt + " new\n" + log.join("\n");
   writeRecord_("Orders", upd);
   return upd;
 }
 
-function sendWhatsApp_(order, lang) {
+/* ---- Owner notification: ALWAYS Arabic and WITHOUT any prices (prices are only on the customer invoice) ---- */
+var OWNER_AR = {
+  head: "الجليلة · طلب جديد عبر الموقع", no: "رقم الطلب / الفاتورة", date: "تاريخ الطلب", name: "اسم العميل", phone: "رقم الهاتف",
+  wa: "واتساب", area: "المنطقة", hood: "الحي", addr: "العنوان", when: "موعد التوصيل المفضّل", items: "الأصناف المطلوبة",
+  item: "الصنف", qty: "الكمية", unit: "وحدة الشراء", gift: "هدية رمضان المختارة", notes: "ملاحظات العميل",
+  lang: "لغة الطلب", waBtn: "مراسلة العميل عبر واتساب", dash: "إدارة الطلب والفاتورة من لوحة التحكم:"
+};
+function ownerData_(o) {
+  var ui = readUI_(), s = readSettings_(), c = o.customer;
+  var langName = ((s.languages || []).filter(function (l) { return l.code === o.lang; })[0] || {}).name || o.lang;
+  return {
+    no: orderNoLabel_(o), date: o.createdAt, c: c, area: tr_(c.areaName, "ar") || c.area, langName: langName,
+    when: c.date + (c.time ? " · " + c.time : ""),
+    lines: o.quote.lines.map(function (l) { return { name: tr_(l.name, "ar"), size: tr_(l.size, "ar"), qty: String(l.qty), unit: unitLabel_(ui, l.unit, "ar") }; }),
+    gift: o.gift ? tr_(o.gift.title, "ar") + " — " + tr_(o.gift.text, "ar") : "",
+    weight: o.quote.lines.some(function (l) { return l.weightRange; }) ? tr_(ui["order.weightNote"], "ar") : ""
+  };
+}
+function ownerEmailText_(o) {
+  var d = ownerData_(o), c = d.c, A = OWNER_AR, L = "\u200E";
+  return [A.head, "", A.no + ": " + L + d.no, A.date + ": " + L + d.date, "",
+    A.name + ": " + c.name, A.phone + ": " + L + c.phone].concat(c.whatsapp ? [A.wa + ": " + L + c.whatsapp] : [])
+    .concat([A.area + ": " + d.area, A.hood + ": " + c.neighborhood, A.addr + ": " + c.address, A.when + ": " + L + d.when, "", A.items + ":"])
+    .concat(d.lines.map(function (l) { return "• " + l.name + (l.size ? " (" + l.size + ")" : "") + " — " + A.qty + ": " + L + l.qty + " " + l.unit; }))
+    .concat(d.weight ? ["", d.weight] : []).concat(d.gift ? ["", A.gift + ": " + d.gift] : []).concat(c.notes ? ["", A.notes + ": " + c.notes] : [])
+    .concat(["", A.lang + ": " + d.langName, A.dash + " " + prop_("SITE_URL").replace(/\/$/, "") + "/admin.html"]).join("\n");
+}
+function sendWhatsApp_(order) {
   var phone = prop_("CALLMEBOT_PHONE"), key = prop_("CALLMEBOT_APIKEY");
   if (!phone || !key) return "not configured";
-  var q = order.quote, c = order.customer;
-  var msg = "🛎 New Al Jalilah order " + order.ref + "\n" + c.name + " · " + c.phone + (c.whatsapp ? " · WA " + c.whatsapp : "") +
-    "\n" + tr_(c.areaName, "en") + " – " + c.neighborhood + "\n" + c.address + "\nDelivery: " + c.date + (c.time ? " " + c.time : "") +
-    "\n\n" + summary_(q, "en") + "\n\nSubtotal " + money_(q.subtotal) + (q.discount ? "\nDiscount " + q.discount.code + " −" + money_(q.discount.amount) : "") +
-    "\nDelivery " + (q.delivery.tbc ? "to be confirmed" : q.delivery.free ? "FREE" : money_(q.delivery.fee)) + "\nTOTAL " + money_(q.total) +
-    (order.gift ? "\nGift: " + tr_(order.gift.title, "en") : "") + (c.notes ? "\nNotes: " + c.notes : "") + "\nPDF invoice sent by email.";
+  var d = ownerData_(order), c = d.c, A = OWNER_AR, L = "\u200E";
+  var msg = ["🛎 " + A.head + " " + L + d.no, c.name + " · " + L + c.phone + (c.whatsapp ? " · " + A.wa + " " + L + c.whatsapp : ""),
+    d.area + " – " + c.neighborhood, c.address, A.when + ": " + L + d.when, ""]
+    .concat(d.lines.map(function (l) { return "• " + L + l.qty + " " + l.unit + " – " + l.name + (l.size ? " (" + l.size + ")" : ""); }))
+    .concat(d.gift ? ["", A.gift + ": " + d.gift] : []).concat(c.notes ? ["", A.notes + ": " + c.notes] : []).join("\n");
   try {
     var r = UrlFetchApp.fetch("https://api.callmebot.com/whatsapp.php?phone=" + encodeURIComponent(phone) + "&apikey=" + encodeURIComponent(key) +
       "&text=" + encodeURIComponent(msg.slice(0, 1500)), { muteHttpExceptions: true });
@@ -390,46 +431,38 @@ function sendWhatsApp_(order, lang) {
   } catch (e) { return "FAILED: " + e; }
 }
 
-function ownerEmailText_(o, lang) {
-  var q = o.quote, c = o.customer;
-  return "New order " + o.ref + " (" + o.invoiceNo + ")\n" + o.createdAt + "\n\n" + c.name + "\n" + c.phone + (c.whatsapp ? " / WhatsApp " + c.whatsapp : "") +
-    "\n" + tr_(c.areaName, lang) + " – " + c.neighborhood + "\n" + c.address + "\nPreferred delivery: " + c.date + " " + c.time + "\n\n" + summary_(q, lang) +
-    "\n\nSubtotal: " + money_(q.subtotal) + (q.discount ? "\nDiscount (" + q.discount.code + "): -" + money_(q.discount.amount) : "") +
-    "\nDelivery: " + (q.delivery.tbc ? "to be confirmed" : q.delivery.free ? "FREE" : money_(q.delivery.fee)) + "\nTOTAL: " + money_(q.total) +
-    (o.gift ? "\nRamadan gift: " + tr_(o.gift.title, lang) : "") + (c.notes ? "\n\nNotes: " + c.notes : "") + "\n\nCustomer language: " + o.lang;
-}
 function esc_(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
-function ownerEmailHtml_(o, lang) {
-  var q = o.quote, c = o.customer, ui = readUI_(), gold = "#A57F56";
-  var row = function (k, v) { return "<tr><td style='padding:6px 10px;color:#7A6A58;font-size:13px;white-space:nowrap'>" + esc_(k) + "</td><td style='padding:6px 10px;font-size:14px'>" + v + "</td></tr>"; };
-  var waNum = (c.whatsapp || c.phone).replace(/[^\d]/g, "").replace(/^00/, "").replace(/^0/, "962");
-  var lines = q.lines.map(function (l) {
-    return "<tr><td style='padding:8px 10px;border-bottom:1px solid #eadfcd'>" + esc_(tr_(l.name, lang)) + "<br><span style='color:#7A6A58;font-size:12px'>" + esc_(tr_(l.size, lang)) + "</span></td>" +
-      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:center'>" + l.qty + " " + esc_(unitLabel_(ui, l.unit, lang)) + "</td>" +
-      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:right'>" + money_(l.price) + "</td>" +
-      "<td style='padding:8px 10px;border-bottom:1px solid #eadfcd;text-align:right'>" + money_(l.total) + "</td></tr>";
+function ownerEmailHtml_(o) {
+  var d = ownerData_(o), c = d.c, A = OWNER_AR, gold = "#A57F56";
+  var ltr = function (v) { return "<span dir='ltr' style='unicode-bidi:isolate'>" + esc_(v) + "</span>"; };
+  var auto = function (v) { return "<span dir='auto' style='unicode-bidi:isolate'>" + esc_(v) + "</span>"; };
+  var row = function (k, v) { return "<tr><td style='padding:6px 10px;color:#7A6A58;font-size:13px;white-space:nowrap;vertical-align:top'>" + esc_(k) + "</td><td style='padding:6px 10px;font-size:15px'>" + v + "</td></tr>"; };
+  var waNum = String(c.whatsapp || c.phone).replace(/[^\d]/g, "").replace(/^00/, "").replace(/^0/, "962");
+  var td = "padding:9px 10px;border-bottom:1px solid #eadfcd;vertical-align:top";
+  var lines = d.lines.map(function (l) {
+    return "<tr><td style='" + td + "'><b>" + esc_(l.name) + "</b>" + (l.size ? "<br><span style='color:#7A6A58;font-size:13px'>" + esc_(l.size) + "</span>" : "") + "</td>" +
+      "<td style='" + td + ";text-align:center;font-size:16px'><b>" + ltr(l.qty) + "</b></td><td style='" + td + ";text-align:center'>" + esc_(l.unit) + "</td></tr>";
   }).join("");
-  var tot = function (k, v, b) { return "<tr><td colspan='3' style='padding:6px 10px;text-align:right;" + (b ? "font-weight:bold;font-size:16px" : "color:#7A6A58") + "'>" + esc_(k) + "</td><td style='padding:6px 10px;text-align:right;" + (b ? "font-weight:bold;font-size:16px" : "") + "'>" + v + "</td></tr>"; };
-  return "<div style='font-family:Georgia,serif;background:#FAF6EF;padding:24px;color:#2E241B'><div style='max-width:680px;margin:0 auto;background:#fff;border:1px solid #e3cba6'>" +
-    "<div style='background:#141412;color:#E3CBA6;padding:18px 24px;letter-spacing:3px;font-size:13px'>AL JALILAH · NEW ONLINE ORDER</div><div style='padding:22px 24px'>" +
-    "<div style='font-size:26px;color:" + gold + "'>" + esc_(o.ref) + "</div><div style='color:#7A6A58;font-size:13px;margin:4px 0 16px'>" + esc_(o.invoiceNo) + " · " + esc_(o.createdAt) + " · customer language: " + esc_(o.lang) + "</div>" +
-    "<table style='border-collapse:collapse;width:100%'>" + row("Customer", "<b>" + esc_(c.name) + "</b>") +
-    row("Mobile", "<a href='tel:" + esc_(c.phone) + "'>" + esc_(c.phone) + "</a>") + (c.whatsapp ? row("WhatsApp", esc_(c.whatsapp)) : "") +
-    row("Area", esc_(tr_(c.areaName, lang)) + " – " + esc_(c.neighborhood)) + row("Address", esc_(c.address)) +
-    row("Preferred delivery", esc_(c.date) + (c.time ? " · " + esc_(c.time) : "")) + (c.notes ? row("Notes", "<i>" + esc_(c.notes) + "</i>") : "") +
-    (o.gift ? row("Ramadan gift", "<b>" + esc_(tr_(o.gift.title, lang)) + "</b>") : "") + "</table>" +
-    "<table style='border-collapse:collapse;width:100%;margin-top:18px;font-size:14px'><tr style='background:#F4EDE2'><th style='padding:8px 10px;text-align:left'>Item</th><th style='padding:8px 10px'>Qty</th><th style='padding:8px 10px;text-align:right'>Price</th><th style='padding:8px 10px;text-align:right'>Total</th></tr>" +
-    lines + tot("Subtotal", money_(q.subtotal)) + (q.discount ? tot("Discount (" + q.discount.code + ")", "−" + money_(q.discount.amount)) : "") +
-    tot("Delivery", q.delivery.tbc ? "To be confirmed" : q.delivery.free ? "FREE (" + (q.delivery.reason === "code" ? "promo code" : "order above JOD " + q.delivery.freeOver) + ")" : money_(q.delivery.fee)) +
-    tot("TOTAL", money_(q.total), true) + "</table>" +
-    "<p style='margin-top:20px'><a style='background:#A57F56;color:#141412;padding:10px 16px;text-decoration:none' href='https://wa.me/" + waNum + "'>WhatsApp the customer</a></p>" +
-    "<p style='color:#7A6A58;font-size:12px'>The PDF invoice is attached. Manage this order in your dashboard: " + esc_(prop_("SITE_URL")) + "/admin.html</p></div></div></div>";
+  var box = function (k, v) { return "<div style='margin-top:14px;padding:10px 12px;background:#FAF6EF;border-right:3px solid " + gold + "'><div style='color:" + gold + ";font-size:13px;margin-bottom:3px'>" + esc_(k) + "</div><div style='font-size:15px'>" + v + "</div></div>"; };
+  return "<div dir='rtl' lang='ar' style='font-family:Tahoma,Arial,sans-serif;background:#FAF6EF;padding:24px;color:#2E241B;text-align:right'><div style='max-width:680px;margin:0 auto;background:#fff;border:1px solid #e3cba6'>" +
+    "<div style='background:#141412;color:#E3CBA6;padding:16px 24px;font-size:15px'>" + esc_(A.head) + "</div><div style='padding:22px 24px'>" +
+    "<div style='color:#7A6A58;font-size:13px'>" + esc_(A.no) + "</div><div style='font-size:30px;color:" + gold + ";margin-bottom:14px'>" + ltr(d.no) + "</div>" +
+    "<table style='border-collapse:collapse;width:100%'>" + row(A.date, ltr(d.date)) + row(A.name, "<b>" + auto(c.name) + "</b>") +
+    row(A.phone, "<a href='tel:" + esc_(c.phone) + "'>" + ltr(c.phone) + "</a>") + (c.whatsapp ? row(A.wa, ltr(c.whatsapp)) : "") +
+    row(A.area, esc_(d.area)) + row(A.hood, auto(c.neighborhood)) + row(A.addr, auto(c.address)) + row(A.when, "<b>" + ltr(d.when) + "</b>") + "</table>" +
+    "<div style='margin-top:20px;color:" + gold + ";font-size:14px'>" + esc_(A.items) + "</div>" +
+    "<table style='border-collapse:collapse;width:100%;margin-top:6px;font-size:15px'><tr style='background:#F4EDE2'><th style='padding:8px 10px;text-align:right'>" + esc_(A.item) + "</th><th style='padding:8px 10px'>" + esc_(A.qty) + "</th><th style='padding:8px 10px'>" + esc_(A.unit) + "</th></tr>" + lines + "</table>" +
+    (d.weight ? box("", esc_(d.weight)) : "") + (d.gift ? box(A.gift, "<b>" + esc_(d.gift) + "</b>") : "") +
+    (c.notes ? box(A.notes, "<div dir='auto' style='white-space:pre-wrap;text-align:start'>" + esc_(c.notes) + "</div>") : "") +
+    "<p style='margin-top:22px'><a style='background:#A57F56;color:#141412;padding:10px 16px;text-decoration:none' href='https://wa.me/" + waNum + "'>" + esc_(A.waBtn) + "</a></p>" +
+    "<p style='color:#7A6A58;font-size:12px'>" + esc_(A.lang) + ": " + esc_(d.langName) + "<br>" + esc_(A.dash) + " " + ltr(prop_("SITE_URL").replace(/\/$/, "") + "/admin.html") + "</p></div></div></div>";
 }
 
 /* PDF invoice built as a Google Doc (full Arabic RTL support), saved privately in Drive */
 function invoicePdf_(o, lang) {
   var ui = readUI_(), q = o.quote, c = o.customer, rtl = lang === "ar";
   var M = function (x) { return (rtl ? "\u200E" : "") + money_(x); }, LRM = rtl ? "\u200E" : "";
+  var X = function (v) { v = String(v == null ? "" : v); return rtl && !/[\u0600-\u06FF]/.test(v) ? "\u200E" + v + "\u200E" : v; };   // keep Latin text in order inside Arabic lines
   var t = function (k, vars) { var s = tr_(ui[k], lang) || k; Object.keys(vars || {}).forEach(function (v) { s = s.split("{" + v + "}").join(vars[v]); }); return s; };
   var serif = rtl ? "Amiri" : "Cormorant Garamond", sans = rtl ? "Amiri" : "Jost", gold = "#A57F56", ink = "#2E241B", muted = "#7A6A58";
   var doc = DocumentApp.create("Invoice " + o.invoiceNo + " " + lang), body = doc.getBody();
@@ -446,9 +479,10 @@ function invoicePdf_(o, lang) {
   para("AL JALILAH – " + (rtl ? "الضيافة العربية" : "ARABIAN HOSPITALITY"), 9, gold, rtl ? "Amiri" : "Jost", DocumentApp.HorizontalAlignment.CENTER, false, 14);
   para(t("inv.title").toUpperCase(), 22, ink, serif, DocumentApp.HorizontalAlignment.CENTER, false, 10);
 
-  var meta = [[t("inv.no"), o.invoiceNo], [t("done.ref"), o.ref], [t("inv.date"), o.createdAt], [t("inv.status"), t("inv.pending")]];
-  var cust = [[t("inv.billTo"), c.name], [t("f.phone"), LRM + c.phone]].concat(c.whatsapp ? [[t("contact.whatsapp"), LRM + c.whatsapp]] : [])
-    .concat([[t("f.area"), tr_(c.areaName, lang) + " – " + c.neighborhood], [t("f.address"), c.address], [t("inv.preferred"), c.date + (c.time ? " · " + c.time : "")]]);
+  var meta = (o.invoiceNo && o.invoiceNo !== o.ref ? [[t("inv.no"), LRM + o.invoiceNo], [t("done.ref"), LRM + o.ref]] : [[t("inv.no"), LRM + o.ref]])
+    .concat([[t("inv.date"), LRM + o.createdAt], [t("inv.status"), t("status.new") + " – " + t("inv.pending")]]);
+  var cust = [[t("inv.billTo"), X(c.name)], [t("f.phone"), LRM + c.phone]].concat(c.whatsapp ? [[t("contact.whatsapp"), LRM + c.whatsapp]] : [])
+    .concat([[t("f.area"), tr_(c.areaName, lang) + " – " + X(c.neighborhood)], [t("f.address"), X(c.address)], [t("inv.preferred"), LRM + c.date + (c.time ? " · " + c.time : "")]]);
   kvTable_(body, meta.concat(cust), rtl, sans, muted, ink);
 
   var head = [t("inv.item"), t("inv.qty"), t("inv.unitPrice"), t("inv.lineTotal")];
@@ -480,15 +514,15 @@ function invoicePdf_(o, lang) {
   body.appendParagraph("").setSpacingAfter(2);
   kvTable_(body, tots, rtl, sans, muted, ink, true);
   if (o.gift) { para(t("inv.gift"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(tr_(o.gift.title, lang) + " — " + tr_(o.gift.text, lang), 10, ink, serif); }
-  if (c.notes) { para(t("inv.notes"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(c.notes, 10, ink, serif); }
+  if (c.notes) { para(t("inv.notes"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(String(c.notes).split("\n").map(X).join("\n"), 10, ink, serif); }
   if (q.lines.some(function (l) { return l.weightRange; })) para(t("order.weightNote"), 8.5, muted, sans).setSpacingBefore(8);
   para(t("checkout.notice"), 8.5, muted, sans).setSpacingBefore(14);
   para(t("inv.terms"), 8.5, muted, sans);
   var b = readSettings_().business || {};
-  para([b.phone, b.instagram, b.website].filter(Boolean).join("  ·  "), 8.5, gold, "Jost", DocumentApp.HorizontalAlignment.CENTER).setSpacingBefore(16);
+  para([b.phone, b.instagram, b.website].filter(Boolean).map(function (v) { return rtl ? "\u200E" + v + "\u200E" : v; }).join("  ·  "), 8.5, gold, "Jost", DocumentApp.HorizontalAlignment.CENTER).setSpacingBefore(16);
   para(t("inv.thanks"), 12, ink, serif, DocumentApp.HorizontalAlignment.CENTER);
   doc.saveAndClose();
-  var pdf = DriveApp.getFileById(doc.getId()).getAs("application/pdf").setName("AlJalilah-" + o.invoiceNo + "-" + o.ref + "-" + lang.toUpperCase() + ".pdf");
+  var pdf = DriveApp.getFileById(doc.getId()).getAs("application/pdf").setName("AlJalilah-Invoice-" + orderNoLabel_(o).replace(/[^\w-]+/g, "-") + "-" + lang.toUpperCase() + ".pdf");
   var file = folder_("INVOICE_FOLDER_ID", "Al Jalilah – Invoices").createFile(pdf);
   DriveApp.getFileById(doc.getId()).setTrashed(true);
   return file;
@@ -604,9 +638,9 @@ function recentOrders_(limit) {
 }
 function invoiceForAdmin_(ref, lang) {
   var row = getOrderRow_(ref); if (!row) throw new Error("Order not found");
-  var o = JSON.parse(row.json), id = (lang && lang !== o.lang) ? "" : row.pdfId, file = null;
+  var o = JSON.parse(row.json), id = row.pdfId, file = null;                       // always the order's invoice language
   if (id) { try { file = DriveApp.getFileById(id); } catch (e) { file = null; } }
-  if (!file) file = invoicePdf_(o, lang || o.lang);
+  if (!file) file = invoicePdf_(o, invLang_(o));
   return { ok: true, filename: file.getName(), base64: Utilities.base64Encode(file.getBlob().getBytes()) };
 }
 function uploadImage_(name, mime, data) {
@@ -696,6 +730,18 @@ function setup() {
   DriveApp.getFileById(chk.getId()).setTrashed(true);
   ["Orders", "Discounts"].forEach(function (n) { var sh = ss.getSheetByName(n); if (sh) sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setNumberFormat("@"); });
   return "Setup complete: " + seed.items.length + " items imported.";
+}
+/* One-time text update (Dec 2026) – run once from the editor after installing this version.
+   Changes the purchasing unit "500 g box" to "box" so invoices read "3 box" instead of "3 500 g box"
+   (the size is already shown under the product name). Only texts that still have the original
+   wording are changed; anything you edited yourself is left as it is. Safe to run more than once. */
+function updateBoxUnitText() {
+  var OLD = { en: "500 g box", ar: "علبة 500 غ", tr: "500 g kap", es: "envase de 500 g", fr: "barquette de 500 g", bg: "кутия 500 г", ru: "контейнер 500 г", uk: "контейнер 500 г" };
+  var NEW = { en: "box", ar: "علبة", tr: "kap", es: "envase", fr: "barquette", bg: "кутия", ru: "контейнер", uk: "контейнер" };
+  var cur = readUI_()["unit.box"] || {}, vals = {};
+  Object.keys(OLD).forEach(function (l) { if (cur[l] === OLD[l]) vals[l] = NEW[l]; });
+  if (Object.keys(vals).length) { saveUI_("unit.box", vals); bump_(); }
+  return "Updated languages: " + (Object.keys(vals).join(", ") || "none (already updated)");
 }
 /* Run once after setup to check notifications (email + optional WhatsApp). */
 function testNotifications() { return JSON.stringify(testNotify_()); }

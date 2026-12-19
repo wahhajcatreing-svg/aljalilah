@@ -28,7 +28,8 @@ html:lang(ar) .hd .bn{letter-spacing:0}
 .hd .ti td{padding:2px 0 2px 12px;font-size:12.5px;text-align:end}
 [dir=rtl] .hd .ti td{padding:2px 12px 2px 0}
 .hd .ti td:first-child{color:var(--muted)}
-.st{display:inline-block;margin-top:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--gold);padding:4px 8px;color:var(--brown)}
+.st{display:inline-block;margin-top:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--gold);padding:5px 9px;color:var(--brown);text-align:start;line-height:1.5}
+.st span{display:block;white-space:nowrap;font-size:10px;letter-spacing:.08em;color:var(--muted)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0}
 @media(max-width:600px){.two{grid-template-columns:1fr}}
 .box .k{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
@@ -41,7 +42,8 @@ table.it .n{font-family:var(--serif);font-size:16px;font-weight:500;line-height:
 table.it .s{font-size:11.5px;color:var(--muted)}
 table.it .num{text-align:end;white-space:nowrap}
 .tt{margin-inline-start:auto;width:min(100%,330px);margin-top:12px;border-collapse:collapse}
-.tt td{padding:5px 6px}
+.tt td{padding:5px 6px;vertical-align:top}
+.tt .sub{display:block;font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:2px}
 .tt td:last-child{text-align:end;white-space:nowrap}
 .tt .g td{border-top:1px solid var(--gold);font-size:17px;font-weight:500;padding-top:9px}
 .tt .d td{color:#2f6b3a}
@@ -66,34 +68,34 @@ html:lang(ar) .ft .ty{font-style:normal}
   const M = n => `<bdi>JOD ${Number(n || 0).toFixed(3)}</bdi>`;
   function render() {
     const o = data.order, q = o.quote, c = o.customer, b = data.business, d = q.delivery;
-    document.title = `${ui("inv.title")} ${o.invoiceNo} – Al Jalilah`;
-    const langs = (A.cat() ? A.languages() : [{ code: "en", name: "English" }]);
-    document.getElementById("bar").innerHTML = `<div class="lang" id="lang"></div><button class="p" type="button" onclick="print()">${E(ui("inv.print"))}</button><span class="h">${E(ui("inv.printHint"))}</span>`;
-    if (A.cat()) A.langSwitcher(document.getElementById("lang"));
+    document.title = `${ui("inv.title")} ${o.invoiceNo || o.ref} – Al Jalilah`;
+    document.getElementById("bar").innerHTML = `<button class="p" type="button" onclick="print()">${E(ui("inv.print"))}</button><span class="h">${E(ui("inv.printHint"))}</span>`;
+    const one = !o.invoiceNo || o.invoiceNo === o.ref;                // new orders: one number (YYMMDDNN)
+    const X = v => `<bdi>${E(v)}</bdi>`;
     const delTxt = d.free ? ui("order.free") : d.tbc ? ui("order.tbc") : `JOD ${Number(d.fee).toFixed(3)}`;
     const status = ui("status." + (o.status || "new"));
     document.getElementById("doc").innerHTML = `<div class="sheet">
       <div class="hd"><div><img src="assets/al-jalilah-logo-gold.png" alt="Al Jalilah"><div class="bn">AL JALILAH – ARABIAN HOSPITALITY</div></div>
         <div class="ti"><h1>${E(ui("inv.title"))}</h1><table>
-          <tr><td>${E(ui("inv.no"))}</td><td><bdi>${E(o.invoiceNo)}</bdi></td></tr>
-          <tr><td>${E(ui("done.ref"))}</td><td><bdi>${E(o.ref)}</bdi></td></tr>
+          <tr><td>${E(ui("inv.no"))}</td><td><bdi>${E(one ? o.ref : o.invoiceNo)}</bdi></td></tr>
+          ${one ? "" : `<tr><td>${E(ui("done.ref"))}</td><td><bdi>${E(o.ref)}</bdi></td></tr>`}
           <tr><td>${E(ui("inv.date"))}</td><td><bdi>${E(o.createdAt)}</bdi></td></tr></table>
-          <div class="st">${E(ui("inv.status"))}: ${E(status)}${o.status === "new" || o.status === "review" ? " – " + E(ui("inv.pending")) : ""}</div></div></div>
-      <div class="two"><div class="box"><div class="k">${E(ui("inv.billTo"))}</div><div><b>${E(c.name)}</b></div><div><bdi>${E(c.phone)}</bdi></div>${c.whatsapp ? `<div>WhatsApp: <bdi>${E(c.whatsapp)}</bdi></div>` : ""}</div>
-        <div class="box"><div class="k">${E(ui("inv.deliverTo"))}</div><div>${E(A.tr(c.areaName) || c.area)} – ${E(c.neighborhood)}</div><div>${E(c.address)}</div>
+          <div class="st">${E(ui("inv.status"))}: ${E(status)}${o.status === "new" || o.status === "review" ? `<span>${E(ui("inv.pending"))}</span>` : ""}</div></div></div>
+      <div class="two"><div class="box"><div class="k">${E(ui("inv.billTo"))}</div><div><b>${X(c.name)}</b></div><div><bdi>${E(c.phone)}</bdi></div>${c.whatsapp ? `<div>WhatsApp: <bdi>${E(c.whatsapp)}</bdi></div>` : ""}</div>
+        <div class="box"><div class="k">${E(ui("inv.deliverTo"))}</div><div>${E(A.tr(c.areaName) || c.area)} – ${X(c.neighborhood)}</div><div>${X(c.address)}</div>
           <div>${E(ui("inv.preferred"))}: <bdi>${E(c.date)}${c.time ? " " + E(c.time) : ""}</bdi></div></div></div>
       <table class="it"><thead><tr><th>${E(ui("inv.item"))}</th><th class="num">${E(ui("inv.qty"))}</th><th class="num">${E(ui("inv.unitPrice"))}</th><th class="num">${E(ui("inv.lineTotal"))}</th></tr></thead><tbody>
-        ${q.lines.map(l => `<tr><td><div class="n">${E(A.tr(l.name))}</div><div class="s">${E(A.tr(l.size))}</div></td><td class="num">${E(A.num(l.qty))} ${E(ui("unit." + l.unit))}</td><td class="num">${M(l.price)}</td><td class="num">${M(l.total)}</td></tr>`).join("")}
+        ${q.lines.map(l => `<tr><td><div class="n">${E(A.tr(l.name))}</div><div class="s">${E(A.tr(l.size))}</div></td><td class="num"><bdi>${E(A.num(l.qty))}</bdi> ${E(ui("unit." + l.unit))}</td><td class="num">${M(l.price)}</td><td class="num">${M(l.total)}</td></tr>`).join("")}
       </tbody></table>
       <table class="tt"><tr><td>${E(ui("order.subtotal"))}</td><td>${M(q.subtotal)}</td></tr>
         ${q.discount && q.discount.amount > 0 ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>−${M(q.discount.amount)}</td></tr><tr><td>${E(ui("order.afterDiscount"))}</td><td>${M(q.afterDiscount)}</td></tr>` : (q.discount ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>${E(ui("order.freeByCode"))}</td></tr>` : "")}
-        <tr><td>${E(ui("order.delivery"))}${d.free && d.reason === "threshold" ? ` (${E(ui("order.free"))} &gt; JOD ${E(A.num(d.freeOver))})` : ""}</td><td><bdi>${E(delTxt)}</bdi></td></tr>
+        <tr><td>${E(ui("order.delivery"))}${d.free && d.reason === "threshold" ? `<span class="sub">${E(ui("order.freeEarned", { area: A.tr(c.areaName) || c.area, amount: A.num(d.freeOver) })).replace(/JOD (\d)/g, "JOD\u00A0$1").replace(/(\d) د\.أ/g, "$1\u00A0د.أ")}</span>` : ""}</td><td><bdi>${E(delTxt)}</bdi></td></tr>
         <tr class="g"><td>${E(ui("inv.totalDue"))}</td><td>${M(q.total)}</td></tr></table>
       ${o.gift ? `<div class="gift"><b>${E(ui("inv.gift"))}</b>${E(A.tr(o.gift.title))} – ${E(A.tr(o.gift.text))}</div>` : ""}
       ${q.lines.some(l => l.weightRange) ? `<div class="wn">${E(ui("order.weightNote"))}</div>` : ""}
-      ${c.notes ? `<div class="notes"><b>${E(ui("inv.notes"))}</b>${E(c.notes).replace(/\n/g, "<br>")}</div>` : ""}
+      ${c.notes ? `<div class="notes"><b>${E(ui("inv.notes"))}</b><div dir="auto" style="text-align:start">${E(c.notes).replace(/\n/g, "<br>")}</div></div>` : ""}
       <div class="ft"><div class="ty">${E(ui("inv.thanks"))}</div><div>${E(ui("inv.terms"))}</div>
-        <div><bdi>${E(b.phone || "")}</bdi>${b.instagram ? " · " + E(b.instagram) : ""}${b.website ? " · " + E(b.website) : ""}</div></div></div>`;
+        <div>${[b.phone, b.instagram, b.website].filter(Boolean).map(v => `<bdi dir="ltr">${E(v)}</bdi>`).join(" · ")}</div></div></div>`;
   }
   try { await A.loadCatalog(); } catch (e) { }
   A.setLang(p.get("lang") || A.lang(), true);
@@ -101,8 +103,8 @@ html:lang(ar) .ft .ty{font-style:normal}
   document.getElementById("doc").innerHTML = `<div class="msg">${E(A.t("inv.loading"))}</div>`;
   try { data = await A.get({ action: "invoice", ref: p.get("ref"), k: p.get("k") }); } catch (e) { data = null; }
   if (!data || !data.ok) { document.getElementById("doc").innerHTML = `<div class="msg">${E(A.t("inv.notFound"))}</div>`; return; }
+  A.setLang(data.order.invoiceLang || (data.order.lang === "ar" ? "ar" : "en"), true);   // Arabic orders → Arabic, all others → English
   render();
-  document.addEventListener("aj:lang", render);
 })();
 </script>
 </body>

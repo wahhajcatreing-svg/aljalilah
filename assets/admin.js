@@ -93,7 +93,7 @@
       <div><b>${E(c.name)}</b><div class="muted">${E(c.phone)} · ${E(en(c.areaName) || c.area)} – ${E(c.neighborhood)}</div></div>
       <div><b>${money(q.total)}</b>${d.tbc ? `<div class="muted">+ delivery TBC</div>` : ""}</div><div><span class="pill ${E(o.status)}">${E(ST[o.status] || o.status)}</span></div></summary>
       <div class="bd2"><div class="grid2">
-        <div class="kv"><div><b>Invoice</b>${E(o.invoiceNo)}</div><div><b>Language</b>${E(o.lang)}</div><div><b>Delivery date</b>${E(c.date)} ${E(c.time || "")}</div>
+        <div class="kv">${o.invoiceNo && o.invoiceNo !== o.ref ? `<div><b>Invoice</b>${E(o.invoiceNo)}</div>` : ""}<div><b>Language</b>${E(o.lang)}</div><div><b>Delivery date</b>${E(c.date)} ${E(c.time || "")}</div>
           <div><b>Address</b>${E(c.address)}</div><div><b>WhatsApp</b>${E(c.whatsapp || "—")}</div>${c.notes ? `<div><b>Notes</b>${E(c.notes)}</div>` : ""}
           ${o.gift ? `<div><b>Gift</b>${E(en(o.gift.title))}</div>` : ""}</div>
         <div><table class="tb">${q.lines.map(l => `<tr><td>${E(l.qty)} × ${E(en(l.name))} – ${E(en(l.size))}</td><td style="text-align:end">${money(l.total)}</td></tr>`).join("")}
@@ -104,7 +104,7 @@
         <div class="kv"><div><b>Status</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${ST[s]}</option>`).join("")}</select></div>
           <div><b>Email</b>${E(o.emailStatus || "—")}</div><div><b>WhatsApp alert</b>${E(o.whatsappStatus || "—")}</div>
           <div class="row2" style="margin-top:8px"><button class="bt" data-pdf="${E(o.ref)}">Invoice PDF</button>
-            <a class="bt l" target="_blank" rel="noopener" href="invoice.html?ref=${encodeURIComponent(o.ref)}&k=${encodeURIComponent(o.viewKey || "")}&lang=${E(o.lang)}">Customer invoice ↗</a>
+            <a class="bt l" target="_blank" rel="noopener" href="invoice.html?ref=${encodeURIComponent(o.ref)}&k=${encodeURIComponent(o.viewKey || "")}">Customer invoice ↗</a>
             ${wa ? `<a class="bt l" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent("Al Jalilah – " + o.ref)}">WhatsApp customer</a>` : ""}
             <button class="bt l" data-resend="${E(o.ref)}">Resend email</button></div>
           <details style="margin-top:8px"><summary class="muted">History</summary><pre style="white-space:pre-wrap;font-size:12px">${E(o.log || "")}</pre></details></div></div></div></details>`;

@@ -7,7 +7,7 @@ Everything runs on **free** services that you own:
 | Public website: menu, Order Online, invoices, menu PDFs | GitHub Pages | free |
 | Server: prices, promo codes, orders, PDF invoices, emails | Google Apps Script (your Google account) | free |
 | Database: menu, prices, texts, codes, orders | A Google Sheet in your Google Drive | free |
-| Order email with PDF invoice | Gmail from your Google account (about 100 emails/day) | free |
+| Order email to you (Arabic, no prices) | Gmail from your Google account (about 100 emails/day) | free |
 | WhatsApp alert to you (optional) | CallMeBot, a free unofficial service | free |
 
 **Pages**
@@ -109,7 +109,9 @@ The menu PDFs are rebuilt automatically within about an hour of a change. You ca
 - Charity meals: a minimum of 40 in total, in any combination.
 - Whole Roasted Lamb – Local (JOD 252) is **flagged for your confirmation**. Customers are asked to contact you until you set its unit in the dashboard.
 - Each order gets:
-  - a unique reference (e.g. `AJ-261218-K7QM`) and invoice number (`INV-2026-00001`)
+  - one number used as both order and invoice number: `YYMMDDNN` (e.g. `26121901`, `26121902` … restarting at `01` each day, never reused)
+  - one invoice: in Arabic when the customer ordered in Arabic, otherwise in English (saved in Drive, downloadable in the dashboard)
+  - an Arabic notification email to you with the customer, delivery details, products, quantities, units and notes, and **no prices**
   - protection against double submission
   - a bot trap and rate limits
 - Every order is clearly **not accepted until you confirm it**.

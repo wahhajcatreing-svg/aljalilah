@@ -52,7 +52,7 @@ const ui = {
   "unit.pair": T("set of 2", "قطعتان", "2'li", "pack de 2", "lot de 2", "комплект от 2", "набор из 2", "набір із 2"),
   "unit.chicken": T("whole chicken", "دجاجة كاملة", "bütün tavuk", "pollo entero", "poulet entier", "цяло пиле", "целая курица", "ціла курка"),
   "unit.pot": T("clay pot", "قدرة", "güveç", "olla de barro", "pot de terre", "глинен съд", "горшочек", "горщик"),
-  "unit.box": T("500 g box", "علبة 500 غ", "500 g kap", "envase de 500 g", "barquette de 500 g", "кутия 500 г", "контейнер 500 г", "контейнер 500 г"),
+  "unit.box": T("box", "علبة", "kap", "envase", "barquette", "кутия", "контейнер", "контейнер"),
   "unit.meal": T("meal", "وجبة", "porsiyon", "comida", "repas", "порция", "порция", "порція"),
   "unit.tbc": T("unit to be confirmed", "الوحدة قيد التأكيد", "birim teyit edilecek", "unidad por confirmar", "unité à confirmer", "единицата предстои", "единица уточняется", "одиниця уточнюється"),
   "per": T("per {unit}", "لكل {unit}", "{unit} başına", "por {unit}", "par {unit}", "за {unit}", "за {unit}", "за {unit}"),
