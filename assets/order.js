@@ -95,11 +95,16 @@
   function dishCard(d) {
     const its = d._items.filter(i => i.active !== false);
     if (!sel[d.id] || !its.some(i => i.id === sel[d.id])) sel[d.id] = (its.find(isOrderable) || its[0]).id;
-    const ph = d.image ? `<div class="ph"><img src="${E(A.img(d.image, "t"))}" alt="${E(A.tr(d.name))}" loading="lazy" decoding="async"></div>`
-      : `<div class="ph ty" aria-hidden="true">${JR.crescent()}<div class="nm">${E(A.tr(d.name))}</div>${JR.rule()}</div>`;
-    return `<article class="dish" id="d-${E(d.id)}" data-dish="${E(d.id)}">${ph}<div class="bd">
+    return `<article class="dish" id="d-${E(d.id)}" data-dish="${E(d.id)}">${dishPhoto(d)}<div class="bd">
       <h3>${E(A.tr(d.name))}</h3>${A.tr(d.desc) ? `<p class="ds">${E(A.tr(d.desc))}</p>` : ""}
       <div class="dsel">${dishSel(d)}</div></div></article>`;
+  }
+  /* photo of the selected option if it has its own, otherwise the dish photo (shared by all sizes); placeholder if none or if it fails to load */
+  const photoName = d => { const it = C()._item[sel[d.id]]; return (it && it.image) || d.image || ""; };
+  const placeholder = d => `<div class="ph ty" aria-hidden="true">${JR.crescent()}<div class="nm">${E(A.tr(d.name))}</div>${JR.rule()}</div>`;
+  function dishPhoto(d) {
+    const n = photoName(d);
+    return n ? `<div class="ph"><img src="${E(A.img(n, "t"))}" alt="${E(A.tr(d.name))}" loading="lazy" decoding="async" data-ph="${E(d.id)}"></div>` : placeholder(d);
   }
   function dishSel(d) {
     const its = d._items.filter(i => i.active !== false), it = C()._item[sel[d.id]];
@@ -139,7 +144,14 @@
     q = Math.round(q / step) * step;
     return r3(Math.min(max, Math.max(min, q)));
   }
-  function repaintDish(id) { const d = C()._dish[id], el = document.querySelector(`[data-dish="${CSS.escape(id)}"] .dsel`); if (d && el) el.innerHTML = dishSel(d); }
+  function repaintDish(id) {
+    const d = C()._dish[id], card = document.querySelector(`[data-dish="${CSS.escape(id)}"]`), el = card && card.querySelector(".dsel"); if (!d || !el) return;
+    el.innerHTML = dishSel(d);
+    const ph = card.querySelector(".ph"), img = ph && ph.querySelector("img"), want = photoName(d);
+    if ((img ? img.getAttribute("src") : "") !== (want ? A.img(want, "t") : "")) ph.outerHTML = dishPhoto(d);   // option with its own photo
+  }
+  /* a photo that cannot load (e.g. a new upload while the site is still publishing) shows the elegant placeholder */
+  document.addEventListener("error", e => { const im = e.target; if (im && im.dataset && im.dataset.ph && C()) { const d = C()._dish[im.dataset.ph]; if (d) im.closest(".ph").outerHTML = placeholder(d); } }, true);
 
   function onShopClick(e) {
     const pick = e.target.closest("[data-pick]");

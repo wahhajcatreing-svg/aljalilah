@@ -102,7 +102,9 @@
   function img(name, size) {
     if (!name) return "";
     if (/^https:\/\//.test(name)) return name;
-    return `img/${size === "t" ? "t" : "w"}/${name}.webp`;
+    const dir = size === "t" ? "t" : "w";
+    if (/\.(jpe?g|png|webp)$/i.test(name)) return `img/${dir}/${name}`;           // dashboard uploads in JPEG/PNG keep their extension
+    return `img/${dir}/${name}.webp`;
   }
 
   /* ---------------- cart ---------------- */

@@ -99,6 +99,15 @@ The menu PDFs are rebuilt automatically within about an hour of a change. You ca
 
 ---
 
+## Product photos (dashboard → Photos)
+
+- Each dish has **one photo shared by all its sizes and weights**. An option can have its own photo when it is a genuinely different product (e.g. the charity meal with meat).
+- For each product: **Upload / Replace** (from a computer or phone), check the **preview**, then **Save photo**. You can also pick a photo **From library** or **Remove** it (the elegant placeholder is then shown).
+- Photos are optimised in the browser (large 1600 px and card 720 px, WebP or JPEG, normally 50–300 KB) and checked again on the server (real JPEG/PNG/WebP content, at most 1.5 MB).
+- **Storage:** photos are saved as files in this GitHub repository (`img/w`, `img/t`) and published by the normal site workflow, so they load fast for everyone, stay after every redeploy, and never expose a Google Drive file or your account. The Sheet keeps only the file name. A new photo appears on the website about 3 minutes after saving; until then the placeholder is shown.
+- **One-time setup:** create a fine-grained GitHub token (github.com → Settings → Developer settings → Fine-grained tokens) with access to **only** the `aljalilah` repository and the permission **Contents: Read and write**. Add it in Apps Script → Project Settings → Script Properties as `GITHUB_TOKEN`. When it expires, create a new one and replace the value.
+- The full list of products and their photos is in `PHOTO-INVENTORY.md`.
+
 ## Rules built in (checked on the server)
 
 - Prices always come from the Sheet. The browser only sends item IDs and quantities.

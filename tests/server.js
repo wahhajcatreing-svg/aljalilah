@@ -6,9 +6,9 @@ const http = require("http"), fs = require("fs"), path = require("path");
 const { createGAS } = require("./gas-emulator");
 const ROOT = path.join(__dirname, ".."), PORT = Number(process.argv[2] || process.env.PORT || 8080);
 const SITE = "http://localhost:" + PORT;
-const g = createGAS({ root: ROOT, site: SITE, props: { SITE_URL: SITE, OWNER_EMAIL: "owner@private.test", ADMIN_PASSWORD: "test-password-123" } });
+const g = createGAS({ root: ROOT, site: SITE, props: { SITE_URL: SITE, OWNER_EMAIL: "owner@private.test", ADMIN_PASSWORD: "test-password-123", GITHUB_TOKEN: "gh-test-token" } });
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
-  ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".txt": "text/plain" };
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".txt": "text/plain" };
 let ready = false;
 
 const srv = http.createServer((req, res) => {
@@ -22,6 +22,9 @@ const srv = http.createServer((req, res) => {
     return;
   }
   if (u.pathname === "/__outbox") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(g.outbox.map(m => ({ to: m.to, subject: m.subject, attachments: (m.attachments || []).map(a => a.getName ? a.getName() : a.name) })))); return; }
+  /* photos "committed" through the mock GitHub are served like GitHub Pages would after publishing */
+  const gh = g.github.files[decodeURIComponent(u.pathname).replace(/^\//, "")];
+  if (gh && !process.env.NO_PUBLISH) { res.writeHead(200, { "Content-Type": TYPES[path.extname(u.pathname)] || "image/jpeg" }); return res.end(gh); }
   let f = path.join(ROOT, decodeURIComponent(u.pathname));
   if (!f.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");

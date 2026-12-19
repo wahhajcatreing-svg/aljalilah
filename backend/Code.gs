@@ -16,13 +16,16 @@
      SITE_URL           e.g. https://yourname.github.io/aljalilah (required)
      CALLMEBOT_PHONE    optional – your WhatsApp number, e.g. 962797735820
      CALLMEBOT_APIKEY   optional – the key CallMeBot sends you
+     GITHUB_TOKEN       for dashboard photo uploads: a fine-grained GitHub token with
+                        "Contents: Read and write" on the website repository only
+     GITHUB_REPO        optional – owner/name of that repository (default below)
    The pricing engine (Pricing) is in Pricing.gs – a copy of assets/pricing.js.
    ===================================================================== */
 
 var TABLES = {
   Categories: { key: "id", cols: ["id", "order", "active", "number", "layout", "image", "gallery", "minQty"], i18n: ["name", "short", "intro"], json: ["gallery"] },
   Dishes: { key: "id", cols: ["id", "category", "order", "active", "image"], i18n: ["name", "desc", "section", "column"] },
-  Items: { key: "id", cols: ["id", "dish", "order", "active", "available", "orderable", "price", "unit", "minQty", "step", "maxQty", "weightRange", "flag"], i18n: ["size", "note"] },
+  Items: { key: "id", cols: ["id", "dish", "order", "active", "available", "orderable", "price", "unit", "minQty", "step", "maxQty", "weightRange", "flag", "image"], i18n: ["size", "note"] },
   Discounts: { key: "code", cols: ["code", "active", "type", "value", "minOrder", "maxDiscount", "maxUses", "used", "start", "end", "scope", "phones", "campaign", "label"] },
   Orders: { key: "ref", cols: ["ref", "invoiceNo", "createdAt", "status", "lang", "name", "phone", "whatsapp", "area", "neighborhood", "address", "date", "time", "notes", "promo", "subtotal", "discount", "delivery", "total", "gift", "summary", "json", "token", "viewKey", "pdfId", "pdfOwnerId", "emailStatus", "whatsappStatus", "log"] }
 };
@@ -613,7 +616,8 @@ function apiAdmin_(b) {
       return { ok: true };
     case "invoicePdf": return invoiceForAdmin_(b.ref, b.lang);
     case "resend": var o = getOrderRow_(b.ref); if (!o) throw new Error("Order not found"); return { ok: true, result: notify_(JSON.parse(o.json)) };
-    case "uploadImage": return { ok: true, url: uploadImage_(b.name, b.mime, b.data) };
+    case "uploadImage": return { ok: true, url: storePhoto_(b.target || "photo", b.mime, b.w || b.data, b.t || b.data) };
+    case "setImage": return setImage_(b);
     case "testNotify": return { ok: true, result: testNotify_() };
     default: return { ok: false, error: "UNKNOWN_OP" };
   }
@@ -643,13 +647,68 @@ function invoiceForAdmin_(ref, lang) {
   if (!file) file = invoicePdf_(o, invLang_(o));
   return { ok: true, filename: file.getName(), base64: Utilities.base64Encode(file.getBlob().getBytes()) };
 }
-function uploadImage_(name, mime, data) {
-  if (!/^image\/(jpeg|png|webp)$/.test(String(mime))) throw new Error("Use a JPEG, PNG or WebP image");
-  var bytes = Utilities.base64Decode(String(data || ""));
-  if (bytes.length > 4 * 1024 * 1024) throw new Error("Image is larger than 4 MB");
-  var f = folder_("IMAGE_FOLDER_ID", "Al Jalilah – Menu Images").createFile(Utilities.newBlob(bytes, mime, String(name || "dish").slice(0, 60)));
-  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  return "https://lh3.googleusercontent.com/d/" + f.getId();
+/* ------------------------------------------------------------------ */
+/* Product photos                                                      */
+/* Photos are saved as files in the website's own GitHub repository   */
+/* (img/w = large, img/t = card size) and served by GitHub Pages:      */
+/* public, fast, no Google login, and no Google Drive file or owner    */
+/* information is ever exposed. The Sheet stores only the file name.  */
+/* ------------------------------------------------------------------ */
+var GITHUB_REPO_DEFAULT = "wahhajcatreing-svg/aljalilah";
+var PHOTO_MAX_BYTES = 1500 * 1024;
+function photoKind_(bytes) {                                       // check the real file content, not only the stated type
+  var b = function (i) { return (bytes[i] + 256) % 256; };
+  if (bytes.length > 12 && b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF) return "jpg";
+  if (bytes.length > 12 && b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 && b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50) return "webp";
+  if (bytes.length > 12 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47) return "png";
+  return "";
+}
+function gh_(method, path, body) {
+  var token = prop_("GITHUB_TOKEN"), repo = prop_("GITHUB_REPO") || GITHUB_REPO_DEFAULT;
+  if (!token) throw new Error("Photo uploads are not set up yet: add GITHUB_TOKEN in Apps Script → Project Settings → Script Properties.");
+  var opt = { method: method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } };
+  if (body) { opt.contentType = "application/json"; opt.payload = JSON.stringify(body); }
+  var r = UrlFetchApp.fetch("https://api.github.com/repos/" + repo + path, opt);
+  var code = r.getResponseCode(), out = {}; try { out = JSON.parse(r.getContentText() || "{}"); } catch (e) { }
+  if (code === 401 || code === 403) throw new Error("GitHub refused the photo upload (" + code + "). Check that GITHUB_TOKEN is valid and has Contents: Read and write on the website repository.");
+  if (code < 200 || code >= 300) { var err = new Error("GitHub error " + code + ": " + (out.message || "")); err.code = code; throw err; }
+  return out;
+}
+/* saves both sizes in ONE commit; the existing publish workflow then redeploys the site (about 2–4 minutes) */
+function storePhoto_(target, mime, wB64, tB64) {
+  if (!prop_("GITHUB_TOKEN")) throw new Error("Photo uploads are not set up yet: add GITHUB_TOKEN in Apps Script → Project Settings → Script Properties.");
+  var w = Utilities.base64Decode(String(wB64 || "")), t = Utilities.base64Decode(String(tB64 || wB64 || ""));
+  var kind = photoKind_(w);
+  if (!kind || kind !== photoKind_(t)) throw new Error("Use a JPEG, PNG or WebP photo");
+  if (w.length > PHOTO_MAX_BYTES || t.length > PHOTO_MAX_BYTES) throw new Error("The photo is still larger than 1.5 MB after optimising – please choose a smaller photo");
+  if (w.length < 200) throw new Error("The photo file is empty or damaged");
+  var base = "u-" + String(target || "photo").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) + "-" + Utilities.formatDate(new Date(), TZ, "yyMMddHHmmss") + rand_(3, "abcdefghjkmnpqrstuvwxyz23456789");
+  var name = kind === "webp" ? base : base + "." + kind, file = kind === "webp" ? base + ".webp" : name;
+  var branch = prop_("GITHUB_BRANCH") || "main";
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var head = gh_("get", "/git/ref/heads/" + branch).object.sha, baseTree = gh_("get", "/git/commits/" + head).tree.sha;
+    var bw = gh_("post", "/git/blobs", { content: Utilities.base64Encode(w), encoding: "base64" }).sha;
+    var bt = gh_("post", "/git/blobs", { content: Utilities.base64Encode(t), encoding: "base64" }).sha;
+    var tree = gh_("post", "/git/trees", { base_tree: baseTree, tree: [{ path: "img/w/" + file, mode: "100644", type: "blob", sha: bw }, { path: "img/t/" + file, mode: "100644", type: "blob", sha: bt }] }).sha;
+    var commit = gh_("post", "/git/commits", { message: "Dashboard photo: " + name, tree: tree, parents: [head],
+      author: { name: "Al Jalilah dashboard", email: "al-jalilah-dashboard@users.noreply.github.com" } }).sha;
+    try { gh_("patch", "/git/refs/heads/" + branch, { sha: commit, force: false }); return name; }
+    catch (e) { if (e.code !== 422 && e.code !== 409) throw e; }            // someone else pushed at the same moment → try again
+  }
+  throw new Error("The website was busy – please try the upload again");
+}
+/* one photo per base product (dish); an option (item) can have its own photo, e.g. chicken vs meat */
+function setImage_(b) {
+  var kind = b.kind === "item" ? "item" : b.kind === "category" ? "category" : "dish", table = { dish: "Dishes", item: "Items", category: "Categories" }[kind];
+  var rec = readTable_(table).filter(function (r) { return r.id === b.id; })[0];
+  if (!b.id || !rec) throw new Error("Unknown " + kind + ": " + b.id);
+  var name;
+  if (b.remove) name = "";
+  else if (b.library) { name = String(b.library); if (!/^[a-z0-9][a-z0-9-]{1,60}(\.(jpg|png))?$/.test(name)) throw new Error("Unknown library photo"); }
+  else name = storePhoto_(kind === "item" ? rec.dish + "-" + rec.id.split("--").pop() : b.id, b.mime, b.w, b.t);   // upload first; the record changes only if it succeeded
+  var upd = { id: rec.id, image: name }; if (kind === "item") upd.dish = rec.dish;
+  writeRecord_(table, upd); bump_();
+  return { ok: true, image: name, previous: rec.image || "" };
 }
 function saveUI_(key, values) {
   if (!key) throw new Error("Missing key");
@@ -742,6 +801,18 @@ function updateBoxUnitText() {
   Object.keys(OLD).forEach(function (l) { if (cur[l] === OLD[l]) vals[l] = NEW[l]; });
   if (Object.keys(vals).length) { saveUI_("unit.box", vals); bump_(); }
   return "Updated languages: " + (Object.keys(vals).join(", ") || "none (already updated)");
+}
+/* One-time photo assignment (Dec 2026) – run once from the editor after installing this version.
+   Gives the charity "Rice with Imported Meat" meal its own photo (the chicken meal keeps the dish photo).
+   Only fills photos that are still empty; photos you chose yourself are never replaced. */
+function applyPhotoLibrary() {
+  var done = [], plan = [["Items", "charity-meal--rice-with-imported-meat", "rice-meat-green"]];
+  plan.forEach(function (p) {
+    var rec = readTable_(p[0]).filter(function (r) { return r.id === p[1]; })[0];
+    if (rec && !rec.image) { var u = { id: rec.id, image: p[2] }; if (p[0] === "Items") u.dish = rec.dish; writeRecord_(p[0], u); done.push(p[1]); }
+  });
+  if (done.length) bump_();
+  return "Photos assigned: " + (done.join(", ") || "none (already set)");
 }
 /* Run once after setup to check notifications (email + optional WhatsApp). */
 function testNotifications() { return JSON.stringify(testNotify_()); }

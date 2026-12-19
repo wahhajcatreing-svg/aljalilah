@@ -61,11 +61,11 @@
   }
   function tabs() {
     const nNew = D.orders.filter(o => o.status === "new").length;
-    $("#tabs").innerHTML = [["orders", "Orders" + (nNew ? `<span class="b">${nNew}</span>` : "")], ["menu", "Menu & prices"], ["discounts", "Promo codes"], ["texts", "Languages & texts"], ["settings", "Settings"]]
+    $("#tabs").innerHTML = [["orders", "Orders" + (nNew ? `<span class="b">${nNew}</span>` : "")], ["menu", "Menu & prices"], ["photos", "Photos"], ["discounts", "Promo codes"], ["texts", "Languages & texts"], ["settings", "Settings"]]
       .map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); tabs(); body(); } };
   }
-  function body() { ({ orders, menu, discounts, texts, settings })[tab](); }
+  function body() { (({ orders, menu, photos, discounts, texts, settings })[tab] || orders)(); }
 
   /* ---------------- orders ---------------- */
   function orders() {
@@ -143,9 +143,9 @@
     w.addEventListener("change", run(async e => {
       const up = e.target.closest("[data-up]"); if (!up || !up.files[0]) return;
       const k = up.dataset.up; $("#pv-" + k).innerHTML = `<span class="muted">Uploading…</span>`;
-      const { data, mime } = await compress(up.files[0]);
-      const r = await api("uploadImage", { name: up.files[0].name, mime, data });
-      w.querySelector(`[data-k="${k}"]`).value = r.url; $("#pv-" + k).innerHTML = `<img class="thumb" style="width:120px;height:80px" src="${E(r.url)}">`;
+      const ph = await prepPhoto(up.files[0]);
+      const r = await api("uploadImage", { target: rec.id || "photo", mime: ph.mime, w: ph.w, t: ph.t });
+      w.querySelector(`[data-k="${k}"]`).value = r.url; $("#pv-" + k).innerHTML = `<img class="thumb" style="width:120px;height:80px" src="${ph.preview}"> <span class="muted">Saved. It appears on the website in about 3 minutes.</span>`;
     }));
     w.querySelector("[data-save]").onclick = async e => {
       const out = Object.assign({}, rec);
@@ -161,6 +161,19 @@
     };
     return w;
   }
+  /* photo preparation in the browser: two optimised sizes (large 1600 px, card 720 px), WebP where the browser supports it, else JPEG */
+  async function prepPhoto(file) {
+    if (!file || !/^image\//.test(file.type || "image/")) throw new Error("Please choose a photo (JPEG, PNG, WebP or HEIC).");
+    if (file.size > 30 * 1024 * 1024) throw new Error("This file is larger than 30 MB. Please choose a smaller photo.");
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("This photo format cannot be read by your browser. Please use a JPEG or PNG photo.")); i.src = URL.createObjectURL(file); });
+    if (img.width < 400 || img.height < 250) throw new Error(`This photo is too small (${img.width}×${img.height}). Please use a photo at least 800 pixels wide.`);
+    const enc = (max, q) => { const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      let url = c.toDataURL("image/webp", q), mime = "image/webp"; if (!url.startsWith("data:image/webp")) { url = c.toDataURL("image/jpeg", q + 0.02); mime = "image/jpeg"; }
+      return { url, mime }; };
+    const W = enc(1600, 0.8), T = enc(720, 0.78);
+    return { mime: W.mime, w: W.url.split(",")[1], t: T.url.split(",")[1], preview: T.url, size: Math.round(W.url.length * 0.75 / 1024), dims: img.width + "×" + img.height };
+  }
   async function compress(file) {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("This file is not an image")); i.src = URL.createObjectURL(file); });
     const s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
@@ -170,6 +183,58 @@
     return { data: url.split(",")[1], mime };
   }
   async function refreshCatalog() { const r = await api("data"); D = r; }
+
+  /* ---------------- photos ---------------- */
+  /* One photo per base product (dish) – shared automatically by all its sizes and weights.
+     An option can have its own photo when it is genuinely different (e.g. chicken vs meat). */
+  const LIBRARY = ["arabian-feast-table", "chicken-mandi", "chicken-rice-platter", "fattoush", "freekeh-lamb", "grape-leaves", "hummus-trio", "kabsa-chicken", "kabsa-lamb", "kunafa", "kunafa-cheese", "kunafa-pull",
+    "lamb-feast-hands", "lamb-shank-rice", "mandi-platter", "mezze-board", "mezze-platter", "mutabbal-baba", "pickles", "rice-closeup", "rice-meat-green", "tabbouleh", "vermicelli-rice"];
+  const pending = {};                                                 // key → prepared photo waiting for "Save"
+  function photoCard(kind, rec, title, sub) {
+    const key = kind + ":" + rec.id, p = pending[key], cur = rec.image || "";
+    const pic = p ? `<img src="${p.preview}" alt="">` : cur ? `<img src="${E(A.img(cur, "t"))}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph0',textContent:'Publishing… (about 3 min)'}))">` : `<span class="ph0">No photo<br><small>the elegant placeholder is shown</small></span>`;
+    return `<div class="pc" data-pk="${E(key)}"><div class="pic">${pic}${p ? `<span class="pill new">Preview – not saved yet</span>` : ""}</div>
+      <div class="pt"><b>${E(title)}</b><div class="muted">${E(sub)}</div>${cur && !p ? `<div class="muted" style="font-size:11px;word-break:break-all">${E(cur)}</div>` : ""}</div>
+      <div class="row2">${p ? `<button class="bt g" data-psave="${E(key)}">Save photo</button><button class="bt l" data-pcancel="${E(key)}">Cancel</button><span class="muted">${E(p.dims)} → ${E(p.size)} KB</span>`
+        : `<label class="bt">${cur ? "Replace photo" : "Upload photo"}<input type="file" accept="image/*" hidden data-pfile="${E(key)}"></label>
+           <select class="in2" data-plib="${E(key)}" style="max-width:150px"><option value="">From library…</option>${LIBRARY.map(n => `<option value="${n}" ${n === cur ? "selected" : ""}>${n}</option>`).join("")}</select>
+           ${cur ? `<button class="bt r" data-pdel="${E(key)}">Remove</button>` : ""}`}</div></div>`;
+  }
+  function photos() {
+    const C = D.catalog, n = C.dishes.length, withPh = C.dishes.filter(d => d.image).length;
+    $("#body").innerHTML = `<div class="card2"><h2>Product photos</h2>
+      <p class="muted">Each dish has one photo that is used for <b>all its sizes and weights</b>. If one option is genuinely different (for example chicken or meat), you can give that option its own photo below the dish.
+      Choose a photo → check the preview → <b>Save photo</b>. Photos are optimised automatically and appear on the Order Online page about 3 minutes after saving. ${withPh} of ${n} dishes have a photo.</p>
+      <div class="row2"><input class="in2" id="pq" placeholder="Find a dish…" style="flex:1"></div></div>
+      ${C.categories.map(c => { const ds = C.dishes.filter(d => d.category === c.id); return ds.length ? `<div class="card2"><h2>${E(c.number || "")} ${E(en(c.name))}</h2><div class="pgrid">
+        ${ds.map(d => { const its = C.items.filter(i => i.dish === d.id); return `<div class="pdish" data-pname="${E((en(d.name) + " " + (d.name.ar || "")).toLowerCase())}">${photoCard("dish", d, en(d.name), (d.name && d.name.ar ? d.name.ar + " · " : "") + (its.length > 1 ? "used for all " + its.length + " sizes/options" : "1 size"))}
+          ${its.length > 1 ? `<details class="pvar" ${its.some(i => i.image || pending["item:" + i.id]) ? "open" : ""}><summary>Different photo for one option?</summary>${its.map(i => photoCard("item", i, en(i.size), i.image ? "own photo (instead of the dish photo)" : "uses the dish photo")).join("")}</details>` : ""}</div>`; }).join("")}</div></div>` : ""; }).join("")}`;
+    $("#pq").oninput = e => { const q = e.target.value.toLowerCase(); document.querySelectorAll(".pdish").forEach(el => el.style.display = el.dataset.pname.includes(q) ? "" : "none"); };
+    $("#body").onchange = run(async e => {
+      const f = e.target.closest("[data-pfile]"), lib = e.target.closest("[data-plib]");
+      if (f && f.files[0]) { const key = f.dataset.pfile; f.closest(".pc").querySelector(".pic").innerHTML = `<span class="ph0">Preparing preview…</span>`;
+        try { pending[key] = await prepPhoto(f.files[0]); } finally { photos(); } return; }
+      if (lib && lib.value) await savePhoto(lib.dataset.plib, { library: lib.value }, lib);
+    });
+    $("#body").onclick = run(async e => {
+      const s = e.target.closest("[data-psave]"), c = e.target.closest("[data-pcancel]"), del = e.target.closest("[data-pdel]");
+      if (s) { const p = pending[s.dataset.psave]; await savePhoto(s.dataset.psave, { mime: p.mime, w: p.w, t: p.t }, s); }
+      else if (c) { delete pending[c.dataset.pcancel]; photos(); }
+      else if (del && confirm("Remove this photo? The website will show the elegant placeholder instead" + (del.dataset.pdel.startsWith("item:") ? " (or the dish photo)." : "."))) await savePhoto(del.dataset.pdel, { remove: true }, del);
+    });
+  }
+  async function savePhoto(key, extra, btn) {
+    const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    if (btn) btn.closest(".pc").querySelector(".row2").insertAdjacentHTML("beforeend", `<span class="muted" data-busy>Saving…</span>`);
+    try {
+      const r = await api("setImage", Object.assign({ kind, id }, extra), btn);
+      const rec = (kind === "item" ? D.catalog.items : D.catalog.dishes).find(x => x.id === id); rec.image = r.image;
+      const prev = pending[key] && pending[key].preview; delete pending[key];
+      photos();
+      if (prev && r.image) { const pic = document.querySelector(`[data-pk="${CSS.escape(key)}"] .pic`); if (pic) pic.innerHTML = `<img src="${prev}" alt="">`; }
+      toast(extra.remove ? "Photo removed" : extra.library ? "Photo assigned" : "Photo saved – live on the website in about 3 minutes");
+    } finally { document.querySelectorAll("[data-busy]").forEach(x => x.remove()); }
+  }
 
   /* ---------------- menu ---------------- */
   const catFields = [{ k: "id", label: "ID", ro: true }, { k: "number", label: "Number" }, { k: "order", label: "Sort order", type: "number" },

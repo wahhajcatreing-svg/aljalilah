@@ -46,8 +46,8 @@ function createGAS(opts = {}) {
 
   /* ---------- Utilities ---------- */
   const fmtDate = (d, tz, f) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
-    return f.replace("yyyy", p.year).replace("yy", p.year.slice(2)).replace("MM", p.month).replace("dd", p.day).replace("HH", p.hour).replace("mm", p.minute);
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
+    return f.replace("yyyy", p.year).replace("yy", p.year.slice(2)).replace("MM", p.month).replace("dd", p.day).replace("HH", p.hour).replace("mm", p.minute).replace("ss", p.second);
   };
   const blob = (bytes, mime, name) => ({ bytes: Buffer.from(bytes), mime, name, getBytes() { return [...this.bytes].map(b => b > 127 ? b - 256 : b); },
     getContentType() { return this.mime; }, getName() { return this.name; }, setName(n) { this.name = n; return this; }, getDataAsString() { return this.bytes.toString("utf8"); } });
@@ -61,8 +61,30 @@ function createGAS(opts = {}) {
   };
   const ContentService = { MimeType: { JSON: "json" }, createTextOutput: s => ({ content: s, setMimeType() { return this; }, getContent() { return this.content; } }) };
   const MailApp = { sendEmail(a, b, c) { if (opts.failEmail) throw new Error("Service invoked too many times"); outbox.push(typeof a === "object" ? a : { to: a, subject: b, body: c }); } };
-  const UrlFetchApp = { fetch(url) {
+  /* a small in-memory GitHub (git data API) for dashboard photo uploads */
+  const github = { head: "c0", commits: { c0: { tree: "t0", files: {} } }, blobs: {}, trees: {}, calls: [], files: {}, fail: 0, race: 0, seq: 1 };
+  const ghFetch = (url, o) => {
+    const m = (o.method || "get").toLowerCase(), p = url.replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+/, ""), body = o.payload ? JSON.parse(o.payload) : null;
+    github.calls.push({ m, p, auth: (o.headers || {}).Authorization, body });
+    const R = (code, j) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(j) });
+    if ((o.headers || {}).Authorization !== "Bearer " + (opts.githubToken || "gh-test-token")) return R(401, { message: "Bad credentials" });
+    if (github.fail && m !== "get") { github.fail--; return R(500, { message: "Server Error" }); }
+    const id = k => k + (github.seq++);
+    if (m === "get" && /^\/git\/ref\/heads\//.test(p)) return R(200, { object: { sha: github.head } });
+    if (m === "get" && /^\/git\/commits\//.test(p)) { const c = github.commits[p.split("/").pop()]; return c ? R(200, { tree: { sha: c.tree } }) : R(404, {}); }
+    if (m === "post" && p === "/git/blobs") { const s = id("b"); github.blobs[s] = Buffer.from(body.content, "base64"); return R(201, { sha: s }); }
+    if (m === "post" && p === "/git/trees") { const base = Object.values(github.commits).find(c => c.tree === body.base_tree); const files = Object.assign({}, base ? base.files : {});
+      body.tree.forEach(t => files[t.path] = github.blobs[t.sha]); const s = id("t"); github.trees[s] = files; return R(201, { sha: s }); }
+    if (m === "post" && p === "/git/commits") { const s = id("c"); github.commits[s] = { tree: body.tree, files: github.trees[body.tree], parent: body.parents[0], message: body.message, author: body.author }; return R(201, { sha: s }); }
+    if (m === "patch" && /^\/git\/refs\/heads\//.test(p)) {
+      if (github.race) { github.race--; const s = id("c"); github.commits[s] = { tree: github.commits[github.head].tree, files: github.commits[github.head].files, parent: github.head }; github.head = s; return R(422, { message: "Update is not a fast forward" }); }
+      if (github.commits[body.sha].parent !== github.head) return R(422, { message: "Update is not a fast forward" });
+      github.head = body.sha; github.files = github.commits[body.sha].files; return R(200, { object: { sha: body.sha } }); }
+    return R(404, { message: "Not Found" });
+  };
+  const UrlFetchApp = { fetch(url, o) {
     fetches.push(url);
+    if (/^https:\/\/api\.github\.com\//.test(url)) return ghFetch(url, o || {});
     if (opts.site && url.startsWith(opts.site)) { const f = path.join(opts.root, url.slice(opts.site.length).split("?")[0]); const b = fs.readFileSync(f);
       return { getContentText: () => b.toString("utf8"), getBlob: () => blob(b, "image/png", path.basename(f)), getResponseCode: () => 200 }; }
     return { getResponseCode: () => 200, getContentText: () => "ok" };
@@ -106,7 +128,7 @@ function createGAS(opts = {}) {
   const ctx = vm.createContext(g);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", "Pricing.gs"), "utf8"), ctx, { filename: "Pricing.gs" });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", "Code.gs"), "utf8"), ctx, { filename: "Code.gs" });
-  return { ctx, outbox, fetches, files, props, ss, cache,
+  return { ctx, outbox, fetches, files, props, ss, cache, github,
     get: p => JSON.parse(ctx.doGet({ parameter: p }).getContent()),
     post: b => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(b) } }).getContent()) };
 }

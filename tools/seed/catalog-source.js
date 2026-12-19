@@ -285,7 +285,7 @@ app("pickles", "pickles", T("Mixed Pickles", "مخللات مشكّلة", "Karı
 d("charity-meal", "charity", "chicken-rice-platter", null,
   T("Individual Meal", "وجبة فردية", "Bireysel Yemek", "Comida individual", "Repas individuel", "Индивидуално ястие", "Индивидуальный обед", "Індивідуальний обід"),
   T("Individually packed hot meals, ideal for institutions and charitable giving.", "وجبات ساخنة مغلّفة بشكل فردي، مثالية للمؤسسات والعطاء الخيري.", "Kurumlar ve hayır işleri için ideal, tek tek paketlenmiş sıcak yemekler.", "Comidas calientes envasadas individualmente, ideales para instituciones y donaciones.", "Repas chauds emballés individuellement, idéals pour les institutions et les dons.", "Индивидуално опаковани топли ястия, идеални за институции и благотворителност.", "Горячие обеды в индивидуальной упаковке — для организаций и благотворительности.", "Гарячі обіди в індивідуальному пакуванні — для організацій і благодійності."),
-  [{ size: S.mealChk, price: 3.25, unit: "meal" }, { size: S.mealMeat, price: 4.25, unit: "meal" }]);
+  [{ size: S.mealChk, price: 3.25, unit: "meal" }, { size: S.mealMeat, price: 4.25, unit: "meal", image: "rice-meat-green" }]);   // own photo: meat meal
 
 /* ---------- flatten to items with stable IDs ---------- */
 const items = [];
@@ -297,7 +297,7 @@ dishes.forEach(ds => {
       minQty: it.minQty || 1, step: it.step || 1, maxQty: it.maxQty || 200,
       active: true, available: true, orderable: it.orderable !== false, flag: it.flag || "", note: it.note || null,
       weightRange: !!it.weightRange
-    }));
+    }, it.image ? { image: it.image } : {}));
   });
   delete ds.items;
 });
