@@ -175,3 +175,13 @@ html:lang(ar) .ocat .intro{font-style:normal}
 [dir=rtl] .arr{transform:scaleX(-1)}
 @media(max-width:640px){.dish .ph.ty{aspect-ratio:16/7}}
 html:lang(ar) .giftbox .closing{font-style:normal}
+/* same-day apology (outside Ramadan) with the two options */
+.sday p{margin:0 0 8px}
+.sday .sdq{margin-top:4px;font-weight:500}
+.sday .sdo{display:flex;flex-direction:column;gap:8px;margin:8px 0 10px}
+.sday .opt2{display:flex;gap:10px;align-items:flex-start;width:100%;padding:10px 12px;border:1px solid var(--gold);background:#fff;color:var(--brown);text-decoration:none;font:inherit;font-size:14px;line-height:1.4;text-align:start;cursor:pointer}
+.sday .opt2:hover,.sday .opt2:focus-visible{background:var(--paper);outline:2px solid var(--gold);outline-offset:-1px}
+.sday .opt2 .no{flex:none;width:22px;height:22px;border-radius:50%;border:1px solid var(--gold);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--gold)}
+.sday .opt2 .ph{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.sday .sdt{margin:0;font-style:italic;color:var(--muted)}
+html:lang(ar) .sday .sdt{font-style:normal}

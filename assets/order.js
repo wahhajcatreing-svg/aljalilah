@@ -291,9 +291,10 @@
         ${fld("area", "select", { req: true })}
         ${fld("neighborhood", "text", { req: true, attrs: 'maxlength="80"' })}
         ${fld("address", "textarea", { req: true, full: true, max: 300, hint: t("f.addressHint") })}
-        ${fld("date", "date", { req: true, attrs: `min="${rule().earliestDate}"` })}
+        ${fld("date", "date", { req: true, attrs: `min="${minDate()}"` })}
         ${fld("time", "time", { req: true, lab: "f.timeReq", em: noticeMsg || t("err.time") })}
         <div class="full hint2" id="dnotice">${E(noticeText())}</div>
+        <div class="full" id="sameday" aria-live="polite"></div>
         ${fld("notes", "textarea", { full: true, max: 800 })}
         <div class="full" id="giftwrap"></div>
         <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -336,7 +337,37 @@
   }
   /* ---------------- advance notice: follows the requested delivery date (24 h, or 3 h for a date in Ramadan) ---------------- */
   const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
-  const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours) });
+  const AR_N = { 3: "ثلاث", 4: "أربع", 5: "خمس", 6: "ست", 7: "سبع", 8: "ثماني", 9: "تسع", 10: "عشر" };
+  const arHours = h => h === 1 ? "ساعة واحدة" : h === 2 ? "ساعتين" : AR_N[h] ? AR_N[h] + " ساعات" : A.num(h) + " ساعة";
+  const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours), hoursAr: arHours(r.hours) });
+  /* outside Ramadan, a delivery today is never possible (24 h notice): apologise and offer the two options */
+  const isSameDay = date => !!date && date === A.todayAmman() && !rule(date).ramadan;
+  const minDate = () => { const today = A.todayAmman(); return rule(today).ramadan ? rule().earliestDate : today; };
+  function telHref() { const p = String((C().settings.business || {}).phone || "").replace(/[^\d+]/g, ""); return p.replace(/\D/g, "").length >= 7 ? "tel:" + p : ""; }
+  function paintSameDay(r) {
+    const box = $("#sameday"), de = document.querySelector('.fld[data-f="date"]'), em = de && de.querySelector(".em");
+    if (!box) return;
+    if (!r) { if (box.dataset.k === "sd") { box.innerHTML = ""; box.dataset.k = ""; } if (em) em.textContent = t("err.date"); return; }
+    const when = whenText(r.earliest), tel = telHref(), ph = (C().settings.business || {}).phone || "";
+    box.dataset.k = "sd";
+    box.innerHTML = `<div class="hint2 sday" role="alert"><p>${E(t("sameday.msg"))}</p><p class="sdq">${E(t("sameday.options"))}</p>
+      <div class="sdo">${tel ? `<a class="opt2" id="sdCall" href="${E(tel)}"><span class="no">1</span><span>${E(t("sameday.call"))}<bdi dir="ltr" class="ph">${E(ph)}</bdi></span></a>` : ""}
+      <button type="button" class="opt2" id="sdMove"><span class="no">${tel ? 2 : 1}</span><span>${E(t("sameday.move"))}<span class="ph">${E(t("sameday.when", { when }))}</span></span></button></div>
+      <p class="sdt">${E(t("sameday.thanks"))}</p></div>`;
+    if (em) em.textContent = t("sameday.when", { when });
+    if (de) de.classList.add("bad");
+    $("#sdMove").onclick = () => moveTo(r.earliest);
+  }
+  /* option 2: move the delivery to the earliest acceptable date and time */
+  function moveTo(when) {
+    const [d, tm] = String(when).split(" ");
+    form.date = d; form.time = tm; SS.set("aj.form", form);
+    const di = $("#f-date"), ti = $("#f-time"); if (di) di.value = d; if (ti) ti.value = tm;
+    fieldErr.date = fieldErr.time = false; liveNotice();
+    document.querySelectorAll('.fld[data-f="date"], .fld[data-f="time"]').forEach(x => x.classList.remove("bad"));
+    const box = $("#sameday"); if (box) { box.dataset.k = "moved"; box.innerHTML = `<div class="hint2 ok" role="status">${E(t("notice.moved", { when: whenText(when) }))}</div>`; }
+    setFormErr("");
+  }
   const noticeText = () => noticeFor(rule(form.date));
   function whenText(s) {          // "YYYY-MM-DD HH:mm" (Jordan time) → localised date and time
     const [d, h] = String(s).split(" "), [y, m, dd] = d.split("-").map(Number), [hh, mi] = h.split(":").map(Number);
@@ -347,11 +378,13 @@
     noticeMsg = r ? t("err.notice", { earliest: whenText(r.earliest) }) : "";
     const em = document.querySelector('.fld[data-f="time"] .em'); if (em) em.textContent = noticeMsg || t("err.time");
   }
-  function paintNotice(r) { r = r || rule(form.date, form.time); const n = $("#dnotice"); if (n) n.textContent = noticeFor(r); const d = $("#f-date"); if (d && r.earliestDate) d.min = r.earliestDate; }
+  function paintNotice(r) { r = r || rule(form.date, form.time); const n = $("#dnotice"); if (n) n.textContent = noticeFor(r); const d = $("#f-date"); if (d) d.min = minDate(); }
   /* tell the customer straight away when the chosen date and time are too soon */
   function liveNotice() {
     paintNotice();
     const fe = document.querySelector('.fld[data-f="time"]'); if (!fe) return;
+    if (isSameDay(form.date)) { setNoticeMsg(null); fieldErr.time = false; fe.classList.remove("bad"); fieldErr.date = true; paintSameDay(rule(form.date, form.time)); return; }
+    paintSameDay(null); if (fieldErr.date && /^\d{4}-\d{2}-\d{2}$/.test(form.date || "") && form.date >= A.todayAmman()) { fieldErr.date = false; const de = document.querySelector('.fld[data-f="date"]'); if (de) de.classList.remove("bad"); }
     if (!form.date || !form.time) { setNoticeMsg(null); if (!fieldErr.time) fe.classList.remove("bad"); return; }
     const r = rule(form.date, form.time);
     if (r.ok) { setNoticeMsg(null); fieldErr.time = false; fe.classList.remove("bad"); }
@@ -366,6 +399,7 @@
     if ((f.neighborhood || "").trim().length < 2) e.neighborhood = 1;
     if ((f.address || "").trim().length < 4) e.address = 1;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || "") || f.date < A.todayAmman()) e.date = 1;
+    if (!e.date && isSameDay(f.date)) { e.date = 1; paintSameDay(rule(f.date, f.time)); }
     const nr = rule(f.date, f.time);
     if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(f.time || "")) { e.time = 1; setNoticeMsg(null); }
     else if (!e.date && !nr.ok) { e.time = 1; setNoticeMsg(nr); }
@@ -412,6 +446,7 @@
     else if (err === "PROMO") { promoMsg = { bad: true, text: promoText(r.promoError, r.discountMin) }; code = ""; SS.del("aj.code"); sq = null; paintSummary(); setFormErr(promoMsg.text); }
     else if (err === "CHANGED" || err === "ITEMS") { A.LS.del("aj.cat"); await A.loadCatalog(); A.pruneCart(); setFormErr(err === "CHANGED" ? t("checkout.changed") : errText(r.quote).join(" ") || t("checkout.changed")); paintSummary(); }
     else if (err === "CLOSED") setFormErr(t("order.closed"));
+    else if (err === "NOTICE" && r.sameDay) { markErrors(["date"]); paintSameDay(r); setFormErr(t("sameday.msg")); paintNotice(); }
     else if (err === "NOTICE") { setNoticeMsg(r); markErrors(["time"]); setFormErr(`${noticeFor(r)} ${noticeMsg}`); paintNotice(Object.assign({ earliestDate: String(r.first || r.earliest).slice(0, 10) }, r)); }
     else setFormErr(t("checkout.failed"));
   }

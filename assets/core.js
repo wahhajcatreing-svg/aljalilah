@@ -27,6 +27,7 @@
   function use(c, source) {
     if (!c || !c.items) return false;
     if (CAT && CAT.version === c.version && source !== "static") return false;
+    if (CAT && CAT.ui && c.ui) Object.keys(CAT.ui).forEach(k => { if (!c.ui[k]) c.ui[k] = CAT.ui[k]; });   // never lose a text the newer catalog lacks
     CAT = c; CAT._source = source; idx(); applyLang(); subs.forEach(f => f(CAT));
     return true;
   }

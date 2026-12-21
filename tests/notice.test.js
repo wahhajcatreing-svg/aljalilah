@@ -112,6 +112,25 @@ ok(order("2027-02-08", "02:10").error === "NOTICE" && order("2027-02-08", "02:30
 at("2027-02-07T20:30:00Z");                                                      // = 7 Feb 23:30 in Amman
 ok(order("2027-02-08", "02:10").error === "NOTICE", "backend uses Jordan time for the Ramadan date boundary (UTC still 7 Feb 20:30)");
 
+/* same-day delivery: refused outside Ramadan (flagged so the website can apologise), accepted in Ramadan with 3 h */
+g.post({ action: "admin", op: "saveSetting", token: T, key: "ordering", value: Object.assign({}, o0, { ramadanStart: "2027-02-08", ramadanEnd: "2027-03-09", noticeHours: 24, ramadanNoticeHours: 3 }) });
+at("2027-01-20T08:00:00+03:00");
+r = order("2027-01-20", "21:00");
+ok(r.error === "NOTICE" && r.sameDay === true && r.hours === 24 && r.earliest === "2027-01-21 08:00", "backend: same-day order outside Ramadan refused with sameDay flag, earliest tomorrow 08:00");
+r = order("2027-01-21", "07:00");
+ok(r.error === "NOTICE" && r.sameDay === false, "backend: tomorrow but under 24 h refused (not flagged as same-day)");
+at("2027-02-15T12:00:00+03:00");
+ok(order("2027-02-15", "15:00").ok, "backend: same-day order during Ramadan accepted with 3 h notice");
+r = order("2027-02-15", "14:00");
+ok(r.error === "NOTICE" && r.sameDay === false && r.ramadan && r.earliest === "2027-02-15 15:00", "backend: same-day Ramadan order under 3 h refused, earliest 15:00");
+at("2027-02-08T09:00:00+03:00");
+ok(order("2027-02-08", "12:00").ok, "backend: first day of Ramadan, same-day 3 h accepted");
+at("2027-03-09T09:00:00+03:00");
+ok(order("2027-03-09", "12:00").ok, "backend: last day of Ramadan, same-day 3 h accepted");
+at("2027-03-10T09:00:00+03:00");
+r = order("2027-03-10", "21:00");
+ok(r.error === "NOTICE" && r.sameDay === true, "backend: day after Ramadan, same-day refused (sameDay)");
+
 /* duplicate submission of an accepted order is not re-checked */
 at("2026-12-21T17:00:00+03:00");
 const dupTok = tok(), body = { action: "order", token: dupTok, lang: "en", items: [{ id: "pickles--500-gr", qty: 1 }], customer: cust("2026-12-22", "17:05") };
@@ -121,17 +140,25 @@ ok(a1.ok && a2.ok && a1.ref === a2.ref, "a retried submission of an already acce
 /* texts */
 const ui = g.get({ action: "catalog" }).ui;
 const langs = ["en", "ar", "tr", "es", "fr", "bg", "ru", "uk"];
-["notice.normal", "notice.ramadan", "err.notice", "err.time", "f.timeReq"].forEach(k => ok(langs.every(l => ui[k] && ui[k][l]), `text "${k}" available in all 8 languages`));
+const NEWKEYS = ["notice.normal", "notice.ramadan", "err.notice", "err.time", "f.timeReq", "home.advance", "sameday.msg", "sameday.options", "sameday.call", "sameday.move", "sameday.when", "sameday.thanks", "notice.moved"];
+NEWKEYS.forEach(k => ok(langs.every(l => ui[k] && ui[k][l]), `text "${k}" available in all 8 languages`));
 ok(ui["notice.normal"].en === "Please place your order at least {hours} hours before your requested delivery time." &&
-   ui["notice.ramadan"].en === "During Ramadan, orders must be placed at least {hours} hours before the requested delivery time.", "customer wording as requested");
+   ui["notice.ramadan"].en === "During Ramadan, we accept same-day delivery orders, provided the order is placed at least {hours} hours before the delivery time." &&
+   ui["notice.ramadan"].ar === "خلال شهر رمضان، نستقبل طلبات التوصيل في نفس اليوم، بشرط تقديم الطلب قبل موعد التوصيل ب{hoursAr} على الأقل." &&
+   ui["home.advance"].ar === "نستقبل طلباتكم مسبقاً لنمنح كل طبق الوقت والعناية التي يستحقها." &&
+   ui["home.advance"].en === "Advance orders only — allowing us the time to prepare every dish with the care it deserves." &&
+   ui["sameday.msg"].ar === "نعتذر منك، لا يمكننا تلبية الطلب في نفس اليوم خارج شهر رمضان، لأننا نحتاج إلى وقت كافٍ لتحضير طلبك وتقديمه بأفضل جودة." &&
+   ui["sameday.options"].ar === "يسعدنا خدمتك بأحد الخيارين:" && ui["sameday.thanks"].ar === "شكراً لاختيارك الجليلة للضيافة العربية.", "customer wording as requested (English and Arabic)");
+ok(NEWKEYS.every(k => langs.every(l => !/\{(?!hours\}|hoursAr\}|earliest\}|when\})/.test(ui[k][l]))), "only known placeholders in the new texts");
+ok(NEWKEYS.every(k => ["tr", "es", "fr", "bg", "ru", "uk"].every(l => ui[k][l] !== ui[k].en)), "every new text is really translated (not English copied)");
 /* the live UI sheet was created before these texts existed: remove them and check the built-in texts are used */
 const uiSheet = g.ctx.sheet_("UI");
-for (let i = uiSheet.data.length; i >= 1; i--) if (["notice.normal", "notice.ramadan", "err.notice", "err.time", "f.timeReq"].includes(String(uiSheet.data[i - 1][0]))) uiSheet.deleteRow(i);
+for (let i = uiSheet.data.length; i >= 1; i--) if (NEWKEYS.includes(String(uiSheet.data[i - 1][0]))) uiSheet.deleteRow(i);
 g.ctx.CacheService.getScriptCache().remove && g.ctx.CacheService.getScriptCache().remove("catalog"); g.ctx.bump_();
 const ui2 = g.get({ action: "catalog" }).ui;
 ok(!uiSheet.data.some(r => String(r[0]) === "notice.ramadan") && ui2["notice.ramadan"].ar === ui["notice.ramadan"].ar && ui2["err.notice"].uk === ui["err.notice"].uk, "texts work even when the UI sheet does not have them yet (no Sheet change needed)");
 const { ui: seedUI } = require("../tools/seed/ui-source");
-ok(["notice.normal", "notice.ramadan", "err.notice", "err.time", "f.timeReq"].every(k => JSON.stringify(seedUI[k]) === JSON.stringify(ui[k])), "built-in backend texts match the seed texts");
+ok(NEWKEYS.every(k => JSON.stringify(seedUI[k]) === JSON.stringify(ui[k])), "built-in backend texts match the seed texts");
 g.post({ action: "admin", op: "saveUI", token: T, key: "notice.normal", values: { en: "Owner edited text {hours}" } });
 ok(g.get({ action: "catalog" }).ui["notice.normal"].en === "Owner edited text {hours}", "texts edited in the dashboard override the built-in ones");
 ok(g.get({ action: "catalog" }).ui["f.time"].en === "Preferred delivery time (optional)", "existing texts untouched");

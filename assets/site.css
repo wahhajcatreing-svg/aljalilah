@@ -8,7 +8,7 @@ html:lang(ar) .or span, html:lang(ar) .del .k, html:lang(ar) .del .v, html:lang(
 html:lang(ar) small, html:lang(ar) .ord *, html:lang(ar) .adm *,
 html:lang(ar) .lang-btn, html:lang(ar) .pgrid td.sz, html:lang(ar) .minnote, html:lang(ar) .gift .lead b, html:lang(ar) .fab, html:lang(ar) .plist .tag, html:lang(ar) .dlnote, html:lang(ar) nav.cats .tools .go {letter-spacing:0!important;text-transform:none!important}
 html:lang(ar) .hero .rm{margin-right:0;font-size:clamp(22px,6vw,32px)}
-html:lang(ar) .cat-head p, html:lang(ar) .hero .k, html:lang(ar) .gift .lead, html:lang(ar) .opt .x, html:lang(ar) .gift .closing,
+html:lang(ar) .cat-head p, html:lang(ar) .hero .k, html:lang(ar) .hero .adv, html:lang(ar) .gift .lead, html:lang(ar) .opt .x, html:lang(ar) .gift .closing,
 html:lang(ar) .contactsec .ctat, html:lang(ar) .ordercta p{font-style:normal}
 html:lang(ar) .plist .n{font-size:22px}
 html:lang(ar) .kicker{font-size:13px}
@@ -80,3 +80,7 @@ nav.cats .tools .go svg{width:15px;height:15px;flex:none}
 .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 .card .n{overflow-wrap:anywhere;hyphens:auto}
 @media(max-width:360px){.card .p{font-size:32px}}
+
+/* advance orders notice under the hero heading */
+.hero .adv{font-family:var(--serif);font-style:italic;font-size:clamp(15px,3.9vw,18px);line-height:1.5;color:var(--gold2);max-width:min(80vw,440px);margin:12px auto 0;animation:fade 1.2s .7s ease both}
+@media (max-width:600px){.hero{padding-bottom:230px}}   /* room for the two rows of buttons under the notice on phones */
