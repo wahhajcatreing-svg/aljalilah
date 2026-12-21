@@ -446,7 +446,7 @@
       <div class="card2"><h2>Notifications</h2><div class="kv"><div><b>Email</b>${cfg.email ? "✓ owner email is set (private)" : "✗ OWNER_EMAIL is missing in Script Properties"}</div>
         <div><b>WhatsApp</b>${cfg.whatsapp ? "✓ CallMeBot is set up" : "not set up (optional – see the setup guide)"}</div><div><b>Website</b>${E(cfg.site || "—")}</div></div>
         <button class="bt" id="test" style="margin-top:10px">Send a test notification</button><div id="testr"></div></div>`;
-    const saveSet = (key, value, btn) => api("saveSetting", { key, value }, btn).then(() => { S[key] = value; toast("Saved – the website updates within a minute"); });
+    const saveSet = (key, value, btn) => api("saveSetting", { key, value }, btn).then(() => { S[key] = value; toast("Saved – customers see it on their next page load; pages already open update within 3 minutes"); });
     $("#saveO").onclick = run(e => {
       const rs = $("#rs").value, re = $("#re").value, nh = Number($("#nh").value), rnh = Number($("#rnh").value);
       if (!!rs !== !!re) throw new Error("Enter both Ramadan dates, or leave both empty");

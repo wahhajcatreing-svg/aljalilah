@@ -28,13 +28,33 @@
     if (!c || !c.items) return false;
     if (CAT && CAT.version === c.version && source !== "static") return false;
     if (CAT && CAT.ui && c.ui) Object.keys(CAT.ui).forEach(k => { if (!c.ui[k]) c.ui[k] = CAT.ui[k]; });   // never lose a text the newer catalog lacks
-    CAT = c; CAT._source = source; idx(); applyLang(); subs.forEach(f => f(CAT));
+    CAT = c; CAT._source = source; idx(); applyLang(); subs.forEach(f => f(CAT, source));
     return true;
   }
   async function fetchJSON(url, opt = {}, ms = 15000) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
     try { const r = await fetch(url, Object.assign({ signal: ctl.signal }, opt)); if (!r.ok) throw new Error("HTTP " + r.status); return await r.json(); }
     finally { clearTimeout(t); }
+  }
+  /* a page that stays open keeps checking for dashboard changes (delivery fee, promotion, prices, texts):
+     when the tab comes back into view, and every 3 minutes while it is visible. Pages are told with source "refresh". */
+  let watching = false, lastCheck = 0, checking = false;
+  async function refreshLive(force) {
+    if (!API || checking || document.hidden || (!force && Date.now() - lastCheck < 30000)) return false;
+    checking = true; lastCheck = Date.now();
+    try {
+      const c = await fetchJSON(API + "?action=catalog", { cache: "no-store" }, 20000);
+      if (c && c.ok !== false && c.items) { LS.set("aj.cat", c); if (CAT) delete CAT._liveError; return use(c, "refresh") || (CAT._source = "live", false); }
+    } catch (e) { } finally { checking = false; }
+    return false;
+  }
+  function watchLive() {
+    if (watching) return; watching = true;
+    if (!CAT || CAT._source !== "live") setTimeout(() => refreshLive(true), 8000);      // the first request failed: try again soon
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
+    root.addEventListener("focus", () => refreshLive());
+    root.addEventListener("pageshow", e => { if (e.persisted) refreshLive(true); });     // back/forward cache
+    setInterval(() => refreshLive(true), 180000);
   }
   async function loadCatalog(onChange) {
     if (onChange) subs.push(onChange);
@@ -43,9 +63,10 @@
     else { try { use(await fetchJSON("data/catalog.json", { cache: "no-cache" }), "static"); } catch (e) { } }
     if (API) {
       try {
-        const live = await fetchJSON(API + "?action=catalog", {}, 20000);
+        const live = await fetchJSON(API + "?action=catalog", { cache: "no-store" }, 20000);
         if (live && live.ok !== false && live.items) { LS.set("aj.cat", live); use(live, "live") || (CAT._source = "live"); }
       } catch (e) { if (CAT) CAT._liveError = true; }
+      watchLive();
     }
     return CAT;
   }
@@ -163,7 +184,7 @@
   }
 
   applyLang();
-  root.AJ = { CFG, API, LS, esc, loadCatalog, cat, live, lang, setLang, languages, langInfo, tr, t, langSwitcher,
+  root.AJ = { CFG, API, LS, esc, loadCatalog, refreshLive, cat, live, lang, setLang, languages, langInfo, tr, t, langSwitcher,
     num, money, unitName, per, qtyText, img, cart, cartQty, setQty, addQty, clearCart, pruneCart, onCart,
     post, get, toast, waLink, pdfUrl, todayAmman, nowAmman };
 })(window);

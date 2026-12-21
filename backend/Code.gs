@@ -155,14 +155,14 @@ function deleteRecord_(name, key) {
   return false;
 }
 function readSettings_() {
-  var cache = CacheService.getScriptCache(), hit = cache.get("settings");
+  var key = "settings:" + catVer_(), cache = CacheService.getScriptCache(), hit = cache.get(key);   // read the version FIRST (see bump_)
   if (hit) return JSON.parse(hit);
   var v = sheet_("Settings").getDataRange().getValues(), s = {};
   for (var r = 1; r < v.length; r++) if (v[r][0]) { try { s[v[r][0]] = JSON.parse(v[r][1]); } catch (e) { s[v[r][0]] = v[r][1]; } }
   var pay = s.payment && typeof s.payment === "object" ? s.payment : {};
   Object.keys(PAYMENT_DEFAULTS_).forEach(function (k) { if (pay[k] === undefined || pay[k] === null || pay[k] === "") pay[k] = PAYMENT_DEFAULTS_[k]; });
   s.payment = pay;
-  cache.put("settings", JSON.stringify(s), 21600);
+  cache.put(key, JSON.stringify(s), 21600);
   return s;
 }
 function writeSetting_(key, value) {
@@ -253,14 +253,21 @@ function readUI_() {
 /* ------------------------------------------------------------------ */
 /* Catalog (cached)                                                    */
 /* ------------------------------------------------------------------ */
+/* After any change to prices, settings, texts or delivery: a new catalog version.
+   The change is written to the Sheet FIRST (flush), THEN the version moves on. Cached copies are stored under the
+   version they were read for, and a reader always reads the version before the data, so a visitor arriving during
+   a save can never keep old delivery fees or prices in the cache under the new version. */
+function catVer_() { return prop_("CATALOG_VERSION") || "1"; }
 function bump_() {
-  var c = CacheService.getScriptCache();
-  c.removeAll(["settings", "cat:n"]);
-  setProp_("CATALOG_VERSION", new Date().toISOString());
+  try { SpreadsheetApp.flush(); } catch (e) { }
+  var old = catVer_(), v = new Date().toISOString();
+  if (v === old) v += "-1";
+  setProp_("CATALOG_VERSION", v);
+  try { CacheService.getScriptCache().removeAll(["settings", "cat:n", "settings:" + old, "cat:" + old + ":n"]); } catch (e) { }
 }
 function fullCatalog_() {
   return {
-    version: prop_("CATALOG_VERSION") || "1",
+    version: catVer_(),
     settings: readSettings_(), ui: readUI_(),
     categories: readTable_("Categories").sort(byOrder_),
     dishes: readTable_("Dishes").sort(byOrder_),
@@ -269,13 +276,13 @@ function fullCatalog_() {
 }
 function byOrder_(a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); }
 function publicCatalog_() {
-  var cache = CacheService.getScriptCache(), n = cache.get("cat:n");
+  var ver = catVer_(), pre = "cat:" + ver + ":", cache = CacheService.getScriptCache(), n = cache.get(pre + "n");
   if (n) {
-    var parts = cache.getAll(Array.apply(null, Array(Number(n))).map(function (_, i) { return "cat:" + i; }));
-    var s = ""; for (var i = 0; i < Number(n); i++) { if (!parts["cat:" + i]) { s = null; break; } s += parts["cat:" + i]; }
+    var parts = cache.getAll(Array.apply(null, Array(Number(n))).map(function (_, i) { return pre + i; }));
+    var s = ""; for (var i = 0; i < Number(n); i++) { if (!parts[pre + i]) { s = null; break; } s += parts[pre + i]; }
     if (s) return JSON.parse(s);
   }
-  var c = fullCatalog_();
+  var c = fullCatalog_(); c.version = ver;                                   // the version read before the data
   var cats = c.categories.filter(function (x) { return x.active; });
   var catIds = cats.map(function (x) { return x.id; });
   var dishes = c.dishes.filter(function (x) { return x.active && catIds.indexOf(x.category) >= 0; });
@@ -283,8 +290,8 @@ function publicCatalog_() {
   var pub = { ok: true, version: c.version, settings: c.settings, ui: c.ui, categories: cats, dishes: dishes,
     items: c.items.filter(function (x) { return x.active && dishIds.indexOf(x.dish) >= 0; }) };
   var str = JSON.stringify(pub), size = 90000, chunks = {}, k = 0;
-  for (var p = 0; p < str.length; p += size) chunks["cat:" + (k++)] = str.slice(p, p + size);
-  chunks["cat:n"] = String(k);
+  for (var p = 0; p < str.length; p += size) chunks[pre + (k++)] = str.slice(p, p + size);
+  chunks[pre + "n"] = String(k);
   try { cache.putAll(chunks, 21600); } catch (e) { }
   return pub;
 }

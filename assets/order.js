@@ -510,6 +510,13 @@
   document.addEventListener("aj:lang", () => { shell(); });
   if (location.hash === "#done" && SS.get("aj.done", null)) view = "done";
   else if (location.hash === "#checkout") view = "checkout";
-  A.loadCatalog(() => { A.pruneCart(); shell();
+  A.loadCatalog((c, src) => {
+    if (src === "refresh") {                         // a dashboard change while this page is open: new fee / promotion / prices
+      A.pruneCart(); if (code) requote(true);          // a promo code is priced again by the server with the new settings
+      if (view === "checkout" && $("#sum")) { paintSummary(); return; }      // keep everything the customer typed; only the totals change
+      if (view === "done") return;                   // a sent order keeps its own figures
+      const y = scrollY; shell(); scrollTo(0, y); return;
+    }
+    A.pruneCart(); shell();
     const h = location.hash.slice(1); if (view === "shop" && h && document.getElementById(h)) document.getElementById(h).scrollIntoView(); });
 })();

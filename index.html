@@ -13,12 +13,12 @@
 <link rel="icon" type="image/png" href="assets/al-jalilah-logo-gold.png">
 <link rel="preload" href="fonts/cormorant-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="data/catalog.json" as="fetch" crossorigin>
-<link rel="stylesheet" href="assets/fonts.css?v=2026122102">
-<link rel="stylesheet" href="assets/app.css?v=2026122102">
-<link rel="stylesheet" href="assets/site.css?v=2026122102">
-<script src="config.js?v=2026122102"></script>
-<script src="assets/core.js?v=2026122102"></script>
-<script src="assets/jr.js?v=2026122102"></script>
+<link rel="stylesheet" href="assets/fonts.css?v=2026122103">
+<link rel="stylesheet" href="assets/app.css?v=2026122103">
+<link rel="stylesheet" href="assets/site.css?v=2026122103">
+<script src="config.js?v=2026122103"></script>
+<script src="assets/core.js?v=2026122103"></script>
+<script src="assets/jr.js?v=2026122103"></script>
 <style>#boot{min-height:100svh;background:#141412}</style>
 </head>
 <body>
@@ -164,7 +164,9 @@
 
   document.addEventListener("aj:lang", () => { const y = scrollY; render(); scrollTo(0, y); checkPdf(); });
   A.onCart(count);
-  A.loadCatalog(() => { render(); checkPdf(); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); el && el.scrollIntoView(); } });
+  A.loadCatalog((c, src) => {
+    if (src === "refresh") { const y = scrollY; render(); scrollTo(0, y); checkPdf(); return; }       // dashboard change while the menu is open
+    render(); checkPdf(); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); el && el.scrollIntoView(); } });
 })();
 </script>
 </body>
