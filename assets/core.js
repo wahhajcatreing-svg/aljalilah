@@ -92,7 +92,8 @@
   const lang = () => LANG;
   function tr(map) { if (map == null) return ""; if (typeof map !== "object") return String(map); return map[LANG] || map.en || Object.values(map)[0] || ""; }
   function t(key, vars) {
-    let s = (CAT && CAT.ui && CAT.ui[key]) ? tr(CAT.ui[key]) : key;
+    const m = (CAT && CAT.ui && CAT.ui[key]) || (window.AJ_UI_FALLBACK && window.AJ_UI_FALLBACK[key]);   // built-in copy only if the live catalog lacks the text
+    let s = m ? tr(m) : key;
     if (vars) Object.keys(vars).forEach(k => { s = s.split("{" + k + "}").join(vars[k]); });
     return s;
   }

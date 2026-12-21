@@ -26,3 +26,9 @@ const lines = keys.map(k => {
 const out = code.replace(m[0], "var UI_DEFAULTS_ = {\n" + lines.join(",\n") + "\n};");
 if (out !== code) fs.writeFileSync(codePath, out);
 console.log("backend/Code.gs UI_DEFAULTS_: " + keys.length + " texts" + (out !== code ? " (updated)" : " (unchanged)"));
+
+/* 3. assets/ui-fallback.js – the same payment / document texts for the website, used only when the live catalog
+      does not have a text yet (e.g. a catalog cached by the previous backend version right after a deployment) */
+const fb = {}; PAYK.forEach(k => { fb[k] = {}; LANGS.forEach(l => { fb[k][l] = ui[k][l]; }); });
+fs.writeFileSync(path.join(ROOT, "assets", "ui-fallback.js"), "/* AUTO-GENERATED from tools/seed/pay-texts.json by tools/build-backend.js – edit the original. */\nwindow.AJ_UI_FALLBACK = " + JSON.stringify(fb) + ";\n");
+console.log("assets/ui-fallback.js: " + PAYK.length + " texts");
