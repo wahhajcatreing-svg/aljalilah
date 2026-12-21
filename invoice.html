@@ -7,13 +7,13 @@
 <meta name="robots" content="noindex">
 <title>Order document – Al Jalilah</title>
 <link rel="icon" type="image/png" href="assets/al-jalilah-logo-gold.png">
-<link rel="stylesheet" href="assets/fonts.css?v=2026122202">
-<link rel="stylesheet" href="assets/site.css?v=2026122202">
-<script src="config.js?v=2026122202"></script>
-<script src="assets/ui-fallback.js?v=2026122202"></script>
-<script src="assets/core.js?v=2026122202"></script>
-<script src="assets/pay.js?v=2026122202"></script>
-<link rel="stylesheet" href="assets/pay.css?v=2026122202">
+<link rel="stylesheet" href="assets/fonts.css?v=2026122203">
+<link rel="stylesheet" href="assets/site.css?v=2026122203">
+<script src="config.js?v=2026122203"></script>
+<script src="assets/ui-fallback.js?v=2026122203"></script>
+<script src="assets/core.js?v=2026122203"></script>
+<script src="assets/pay.js?v=2026122203"></script>
+<link rel="stylesheet" href="assets/pay.css?v=2026122203">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#e9e3d8;font-family:var(--sans);color:var(--brown);font-size:13px}
@@ -76,7 +76,7 @@ html:lang(ar) .ft .ty{font-style:normal}
 (async function () {
   const A = AJ, E = A.esc, p = new URLSearchParams(location.search);
   let data = null;
-  function ui(k, vars) { let s = A.tr(data.ui[k]) || k; if (vars) Object.keys(vars).forEach(v => s = s.split("{" + v + "}").join(vars[v])); return s; }
+  function ui(k, vars) { let s = A.tr(data.ui[k] || (window.AJ_UI_FALLBACK || {})[k]) || k; if (vars) Object.keys(vars).forEach(v => s = s.split("{" + v + "}").join(vars[v])); return s; }
   const M = n => `<bdi>JOD ${Number(n || 0).toFixed(3)}</bdi>`;
   /* two document states: PROVISIONAL (before the company approves the order) and COMPANY APPROVED (with the payment
      history recorded by the company). The server decides which one this link may show. */
