@@ -4,7 +4,9 @@
 (function () {
   "use strict";
   const A = AJ, E = A.esc, $ = s => document.querySelector(s);
-  const ST = { new: "New", review: "Under Review", confirmed: "Confirmed", preparing: "Preparing", out: "Out for Delivery", completed: "Completed", cancelled: "Cancelled" };
+  const ST = { new: "New", awaiting_payment: "Awaiting advance payment", payment_review: "Advance payment – to verify", deposit_verified: "Advance payment received", payment_issue: "Payment needs follow-up",
+    review: "Under Review", confirmed: "Confirmed", preparing: "Preparing", out: "Out for Delivery", completed: "Completed", cancelled: "Cancelled" };
+  const NEEDS_DEPOSIT = ["confirmed", "preparing", "out", "completed", "deposit_verified"];
   const UNITS = ["tray", "kg", "lamb", "shoulder", "leg", "pair", "chicken", "pot", "box", "meal", "tbc"];
   let token = sessionStorage.getItem("aj.admin") || "", D = null, tab = location.hash.slice(1) || "orders", filter = { status: "", q: "" }, poll = null, seenNew = 0;
 
@@ -12,6 +14,10 @@
   const langs = () => (D ? D.catalog.settings.languages : []).map(l => l.code);
   const money = n => "JOD " + Number(n || 0).toFixed(3);
   const en = m => (m && typeof m === "object") ? (m.en || Object.values(m)[0] || "") : (m || "");
+  /* payment labels in the owner's language (Settings ▸ Online ordering ▸ Owner language), from the 8-language texts */
+  const ownerLang = () => (D && D.catalog.settings.ordering && D.catalog.settings.ordering.ownerLang) || "en";
+  const L = (k, vars) => { const m = (D && D.catalog.ui[k]) || {}; let s = m[ownerLang()] || m.en || k; Object.keys(vars || {}).forEach(v => s = s.split("{" + v + "}").join(vars[v])); return s; };
+  const stLabel = s => ["awaiting_payment", "payment_review", "deposit_verified", "payment_issue"].includes(s) && ownerLang() !== "en" ? L("status." + s) : (ST[s] || s);
 
   async function api(op, extra = {}, btn) {
     if (!A.API) throw new Error("The backend URL is not set in config.js yet.");
@@ -60,7 +66,7 @@
     tabs(); body();
   }
   function tabs() {
-    const nNew = D.orders.filter(o => o.status === "new").length;
+    const nNew = D.orders.filter(o => o.status === "new" || o.status === "payment_review").length;
     $("#tabs").innerHTML = [["orders", "Orders" + (nNew ? `<span class="b">${nNew}</span>` : "")], ["menu", "Menu & prices"], ["photos", "Photos"], ["discounts", "Promo codes"], ["texts", "Languages & texts"], ["settings", "Settings"]]
       .map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); tabs(); body(); } };
@@ -72,9 +78,10 @@
     const q = filter.q.toLowerCase();
     const list = D.orders.filter(o => (!filter.status || o.status === filter.status) && (!q || [o.ref, o.invoiceNo, o.customer && o.customer.name, o.customer && o.customer.phone].join(" ").toLowerCase().includes(q)));
     const counts = {}; D.orders.forEach(o => counts[o.status] = (counts[o.status] || 0) + 1);
-    $("#body").innerHTML = `<div class="card2"><div class="row2"><select id="fs"><option value="">All statuses (${D.orders.length})</option>${Object.keys(ST).map(s => `<option value="${s}" ${filter.status === s ? "selected" : ""}>${ST[s]} (${counts[s] || 0})</option>`).join("")}</select>
+    $("#body").innerHTML = `<div class="card2"><div class="row2"><select id="fs"><option value="">All statuses (${D.orders.length})</option>${Object.keys(ST).map(s => `<option value="${s}" ${filter.status === s ? "selected" : ""}>${E(stLabel(s))} (${counts[s] || 0})</option>`).join("")}</select>
       <input class="in2" id="fq" placeholder="Search reference, name or phone" value="${E(filter.q)}" style="flex:1;min-width:200px"><button class="bt l" id="rf">Refresh</button></div>
       <p class="muted" style="margin-top:8px">New orders also arrive by email with the PDF invoice. This list refreshes every minute. The full record is in your Google Sheet (tab “Orders”).</p></div>
+      ${counts.payment_review ? `<button class="card2 paybanner" data-filter="payment_review" dir="auto">💳 ${E(L("adm.toVerify"))}: <b>${counts.payment_review}</b></button>` : ""}
       ${list.length ? list.map(orderRow).join("") : `<div class="card2 muted">No orders yet.</div>`}`;
     $("#fs").onchange = e => { filter.status = e.target.value; orders(); };
     $("#fq").oninput = e => { filter.q = e.target.value; clearTimeout(orders.t); orders.t = setTimeout(() => { orders(); const f = $("#fq"); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 300); };
@@ -82,8 +89,8 @@
     $("#body").onclick = run(orderClick);
     $("#body").onchange = run(async e => {
       const s = e.target.closest("[data-status]"); if (!s) return;
-      await api("setStatus", { ref: s.dataset.status, status: s.value }, s);
-      const o = D.orders.find(x => x.ref === s.dataset.status); o.status = s.value; toast(`${o.ref}: ${ST[s.value]}`); tabs();
+      try { await api("setStatus", { ref: s.dataset.status, status: s.value }, s); } catch (err) { orders(); throw err; }   // refused (e.g. advance not verified): show the real status again
+      const o = D.orders.find(x => x.ref === s.dataset.status); o.status = s.value; toast(`${o.ref}: ${stLabel(s.value)}`); tabs();
     });
   }
   function orderRow(o) {
@@ -91,8 +98,8 @@
     const wa = String(c.whatsapp || c.phone || "").replace(/[^\d]/g, "").replace(/^0/, "962");
     return `<details class="ord2"><summary><div><b>${E(o.ref)}</b><div class="muted">${E(o.createdAt)}</div></div>
       <div><b>${E(c.name)}</b><div class="muted">${E(c.phone)} · ${E(en(c.areaName) || c.area)} – ${E(c.neighborhood)}</div></div>
-      <div><b>${money(q.total)}</b>${d.tbc ? `<div class="muted">+ delivery TBC</div>` : ""}</div><div><span class="pill ${E(o.status)}">${E(ST[o.status] || o.status)}</span></div></summary>
-      <div class="bd2"><div class="grid2">
+      <div><b>${money(q.total)}</b>${d.tbc ? `<div class="muted">+ delivery TBC</div>` : ""}</div><div><span class="pill ${E(o.status)}">${E(stLabel(o.status))}</span>${o.payment && o.payment.required ? `<div class="muted" style="margin-top:3px">${E(L("pay.advance", { pct: o.payment.pct }))}: ${money(o.payment.amount)}</div>` : ""}</div></summary>
+      <div class="bd2">${payBlock(o)}<div class="grid2">
         <div class="kv">${o.invoiceNo && o.invoiceNo !== o.ref ? `<div><b>Invoice</b>${E(o.invoiceNo)}</div>` : ""}<div><b>Language</b>${E(o.lang)}</div><div><b>Delivery date</b>${E(c.date)} ${E(c.time || "")}</div>
           <div><b>Address</b>${E(c.address)}</div><div><b>WhatsApp</b>${E(c.whatsapp || "—")}</div>${c.notes ? `<div><b>Notes</b>${E(c.notes)}</div>` : ""}
           ${o.gift ? `<div><b>Gift</b>${E(en(o.gift.title))}</div>` : ""}</div>
@@ -101,7 +108,8 @@
           ${q.discount ? `<tr><td>Code ${E(q.discount.code)}</td><td style="text-align:end">−${money(q.discount.amount)}</td></tr>` : ""}
           <tr><td>Delivery</td><td style="text-align:end">${d.free ? (d.reason === "promo" ? "Free (opening promotion)" : "Free") : d.tbc ? "To be confirmed" : money(d.fee)}</td></tr>
           <tr><td><b>Total</b></td><td style="text-align:end"><b>${money(q.total)}</b></td></tr></table></div>
-        <div class="kv"><div><b>Status</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${ST[s]}</option>`).join("")}</select></div>
+        <div class="kv"><div><b>Status</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""} ${o.payment && o.payment.required && o.payment.status !== "verified" && NEEDS_DEPOSIT.includes(s) ? "disabled" : ""}>${E(stLabel(s))}</option>`).join("")}</select>
+          ${o.payment && o.payment.required && o.payment.status !== "verified" ? `<div class="muted" dir="auto" style="margin-top:4px">${E(L("adm.mustVerify"))}</div>` : ""}</div>
           <div><b>Email</b>${E(o.emailStatus || "—")}</div><div><b>WhatsApp alert</b>${E(o.whatsappStatus || "—")}</div>
           <div class="row2" style="margin-top:8px"><button class="bt" data-pdf="${E(o.ref)}">Invoice PDF</button>
             <a class="bt l" target="_blank" rel="noopener" href="invoice.html?ref=${encodeURIComponent(o.ref)}&k=${encodeURIComponent(o.viewKey || "")}">Customer invoice ↗</a>
@@ -109,7 +117,31 @@
             <button class="bt l" data-resend="${E(o.ref)}">Resend email</button></div>
           <details style="margin-top:8px"><summary class="muted">History</summary><pre style="white-space:pre-wrap;font-size:12px">${E(o.log || "")}</pre></details></div></div></div></details>`;
   }
+  /* advance payment (CliQ): amounts, the customer's reference, verification by the owner, history */
+  function payBlock(o) {
+    const p = o.payment; if (!p || !p.required) return "";
+    const st = { awaiting: "awaiting_payment", reported: "payment_review", verified: "deposit_verified", issue: "payment_issue" }[p.status] || "awaiting_payment";
+    const row = (k, v, b) => `<tr><td dir="auto">${E(k)}</td><td style="text-align:end">${b ? `<b>${v}</b>` : v}</td></tr>`;
+    const hist = (p.history || []).map(h => `${E(h.at)} · ${E(h.event)}${h.reference ? " · " + E(h.reference) : ""}${h.note ? " · " + E(h.note) : ""} (${E(h.by)})`).join("<br>");
+    return `<div class="payA ${E(p.status)}" dir="auto"><h3>💳 ${E(L("adm.payment"))} <span class="pill ${st}">${E(stLabel(st))}</span></h3>
+      <div class="grid2"><table class="tb">${row(L("pay.total"), money(p.total))}${row(L("pay.advance", { pct: p.pct }), money(p.amount), true)}
+        ${row(L("pay.received"), p.status === "verified" ? money(p.received) : "—")}${row(L("pay.balance"), money(p.balance))}</table>
+        <div class="kv"><div><b>${E(L("pay.method"))}</b>${E(L("pay.cliq"))}</div>
+          <div><b>${E(L("adm.ref"))}</b>${p.reference ? `<code class="ref">${E(p.reference)}</code>` : `<i class="muted">${E(L("adm.noRef"))}</i>`}</div>
+          ${p.status !== "verified" ? `<input class="in2" data-paynote="${E(o.ref)}" placeholder="${E(L("adm.note"))}" maxlength="200" style="width:100%;margin-top:6px">
+          <div class="row2" style="margin-top:8px"><button class="bt g" data-verify="${E(o.ref)}">✓ ${E(L("adm.verify"))}</button><button class="bt l" data-payissue="${E(o.ref)}">${E(L("adm.issue"))}</button></div>` : ""}
+          ${hist ? `<details style="margin-top:8px"><summary class="muted">${E(L("adm.history"))}</summary><div style="font-size:12px;line-height:1.6">${hist}</div></details>` : ""}</div></div></div>`;
+  }
   async function orderClick(e) {
+    const fb = e.target.closest("[data-filter]");
+    if (fb) { filter.status = fb.dataset.filter; return orders(); }
+    const vb = e.target.closest("[data-verify]"), ib = e.target.closest("[data-payissue]");
+    if (vb || ib) {
+      const ref = (vb || ib).dataset.verify || (vb || ib).dataset.payissue, o = D.orders.find(x => x.ref === ref), ne = document.querySelector(`[data-paynote="${CSS.escape(ref)}"]`);
+      if (vb && !confirm(L("adm.verifyAsk", { amount: money(o.payment.amount), ref }))) return;
+      const r = await api(vb ? "verifyPayment" : "paymentIssue", { ref, note: ne ? ne.value : "" }, vb || ib);
+      o.status = r.status; o.payment = r.payment; toast(`${ref}: ${stLabel(r.status)}`); tabs(); orders(); return;
+    }
     const p = e.target.closest("[data-pdf]");
     if (p) { const r = await api("invoicePdf", { ref: p.dataset.pdf }, p); downloadB64(r.base64, r.filename, "application/pdf"); return; }
     const rs = e.target.closest("[data-resend]");
@@ -133,7 +165,7 @@
         <div id="pv-${fd.k}" style="margin-top:6px">${v ? `<img class="thumb" style="width:120px;height:80px" src="${E(A.img(v, "t"))}">` : ""}</div>`;
       else if (fd.type === "textarea") inp = `<textarea data-k="${fd.k}" id="${id}">${E(v == null ? "" : v)}</textarea>`;
       else inp = `<input class="in2" data-k="${fd.k}" id="${id}" type="${fd.type || "text"}" ${fd.step ? `step="${fd.step}"` : ""} value="${E(v == null ? "" : v)}" ${fd.ro ? "readonly" : ""}>`;
-      return `<div class="f2 ${fd.full || fd.type === "i18n" ? "full" : ""}"><label for="${id}">${E(fd.label)}</label>${inp}${fd.hint ? `<div class="hint">${E(fd.hint)}</div>` : ""}</div>`;
+      return `<div class="f2 ${fd.full || fd.type === "i18n" ? "full" : ""} ${fd.cls || ""}"><label for="${id}">${E(fd.label)}</label>${inp}${fd.hint ? `<div class="hint">${E(fd.hint)}</div>` : ""}</div>`;
     };
     w.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h2>${E(title)}</h2><div class="fg">${fields.map(f).join("")}</div><div id="merr"></div>
       <div class="row2" style="margin-top:14px">${extraBtns}<span class="sp"></span><button class="bt l" data-x>Cancel</button><button class="bt g" data-save>Save</button></div></div>`;
@@ -378,7 +410,7 @@
 
   /* ---------------- settings ---------------- */
   function settings() {
-    const S = D.catalog.settings, o = S.ordering || {}, del = S.delivery || { areas: [] }, g = S.gift || {}, b = S.business || {}, cfg = D.config || {};
+    const S = D.catalog.settings, o = S.ordering || {}, del = S.delivery || { areas: [] }, g = S.gift || {}, b = S.business || {}, cfg = D.config || {}, pay = S.payment || {};
     const charity = D.catalog.categories.find(c => Number(c.minQty) > 1) || D.catalog.categories.find(c => c.id === "charity");
     $("#body").innerHTML = `
       <div class="card2"><h2>Online ordering</h2><div class="row2"><label class="sw"><input type="checkbox" id="open" ${o.open !== false ? "checked" : ""}> Accept online orders</label>
@@ -390,7 +422,17 @@
           <label>Notice before Ramadan (hours) <input class="in2" id="nh" type="number" min="0" max="720" value="${E(o.noticeHours != null && o.noticeHours !== "" ? o.noticeHours : 24)}" style="width:80px"></label>
           <label>Notice during Ramadan (hours) <input class="in2" id="rnh" type="number" min="0" max="720" value="${E(o.ramadanNoticeHours != null && o.ramadanNoticeHours !== "" ? o.ramadanNoticeHours : 3)}" style="width:80px"></label></div>
         <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies to deliveries dated from the start date to the end date, both included; all other delivery dates need the normal notice. Saved with the Save button above.</p></div>
+      <div class="card2" id="payCard"><h2>Advance payment (CliQ)</h2>
+        <div class="row2"><label class="sw"><input type="checkbox" id="pen" ${pay.enabled !== false ? "checked" : ""}> Require an advance payment for larger orders</label></div>
+        <div class="row2" style="margin-top:10px"><label>For orders above JOD <input class="in2" id="pover" type="number" min="0" step="0.001" value="${E(pay.depositOver)}" style="width:100px"></label>
+          <label>Advance payment % <input class="in2" id="ppct" type="number" min="1" max="100" step="1" value="${E(pay.depositPct)}" style="width:80px"></label></div>
+        <div class="row2" style="margin-top:10px"><label>CliQ alias <input class="in2" id="palias" value="${E(pay.cliqAlias)}" maxlength="60" dir="ltr"></label>
+          <label>Beneficiary name <input class="in2" id="pname" value="${E(pay.cliqName)}" maxlength="80" dir="ltr"></label><span class="sp"></span><button class="bt" id="saveP">Save</button></div>
+        <p class="muted" style="margin-top:6px">The amount is checked on the order's FINAL total (after discounts, with delivery). Exactly the threshold or less: no advance payment. Customers see the CliQ alias and beneficiary name after sending their order and enter their transfer reference; orders stay “Awaiting advance payment” / “to verify” until you mark the advance as verified, and they can only be confirmed after that.</p></div>
       <div class="card2"><h2>Delivery areas &amp; fees <span class="sp"></span><button class="bt l" id="addA">+ Area</button></h2>
+        ${del.areas.filter(a => a.fee != null && a.fee !== "").map(a => { const i = del.areas.indexOf(a), on = a.promoFree === true; return `<div class="promoA ${on ? "on" : ""}">
+          <div><div class="pk">Opening promotion · ${E(en(a.name))}</div><b>${on ? "ON – delivery is FREE (customers see JOD " + E(a.fee) + " crossed out)" : "OFF – customers pay JOD " + E(a.fee)}</b></div>
+          <button class="bt ${on ? "l" : "g"}" data-promo="${i}">${on ? "Turn OFF" : "Turn ON"}</button></div>`; }).join("")}
         <div class="scrollx"><table class="tb"><tr><th>Area</th><th>Fee (JOD)</th><th>Free above (JOD)</th><th>Opening promo</th><th>Active</th><th></th></tr>
         ${del.areas.map((a, i) => `<tr><td><b>${E(en(a.name))}</b><div class="muted">${E(a.id)}</div></td><td>${a.fee == null || a.fee === "" ? `<i class="muted">confirmed by phone</i>` : E(a.fee)}</td>
           <td>${a.freeOver == null || a.freeOver === "" ? "—" : "&gt; " + E(a.freeOver)}</td><td>${a.promoFree === true && a.fee != null && a.fee !== "" ? `<b style="color:#2f6b3a">ON – free delivery</b>` : "—"}</td><td>${a.active !== false ? "✓" : "—"}</td><td style="text-align:end"><button class="bt l" data-area="${i}">Edit</button></td></tr>`).join("")}</table></div>
@@ -412,15 +454,28 @@
       if ($("#nh").value === "" || !(nh >= 0 && nh <= 720) || $("#rnh").value === "" || !(rnh >= 0 && rnh <= 720)) throw new Error("Notice hours must be between 0 and 720");
       return saveSet("ordering", Object.assign({}, o, { open: $("#open").checked, ownerLang: $("#ol").value, ramadanStart: rs, ramadanEnd: re, noticeHours: nh, ramadanNoticeHours: rnh }), e.target);
     });
+    $("#saveP").onclick = run(e => {
+      const over = Number($("#pover").value), pct = Number($("#ppct").value), alias = $("#palias").value.trim(), name = $("#pname").value.trim();
+      if ($("#pover").value === "" || !(over >= 0)) throw new Error("Enter the order amount above which an advance payment is needed");
+      if (!(pct >= 1 && pct <= 100)) throw new Error("The advance payment must be between 1 and 100 %");
+      if (!alias || !name) throw new Error("Enter the CliQ alias and the beneficiary name");
+      return saveSet("payment", Object.assign({}, pay, { enabled: $("#pen").checked, depositOver: over, depositPct: pct, cliqAlias: alias, cliqName: name }), e.target);
+    });
     $("#saveC").onclick = run(async e => { const v = Number($("#cmin").value) || 0; await api("saveCategory", { record: { id: charity.id, minQty: v } }, e.target); charity.minQty = v; toast("Saved"); });
     $("#saveG").onclick = run(e => { const th = Number($("#gth").value); if (!(th > 0)) throw new Error("Enter the gift threshold"); return saveSet("gift", Object.assign({}, g, { enabled: $("#gen").checked, threshold: th }), e.target); });
     $("#saveB").onclick = run(e => { const nb = Object.assign({}, b); document.querySelectorAll("[data-b]").forEach(i => nb[i.dataset.b] = i.value.trim()); return saveSet("business", nb, e.target); });
     $("#test").onclick = run(async e => { const r = await api("testNotify", {}, e.target); $("#testr").innerHTML = `<div class="${/FAILED/.test(JSON.stringify(r.result)) ? "err2" : "ok2"}">Email: ${E(r.result.email)}<br>WhatsApp: ${E(r.result.whatsapp)}</div>`; });
-    const areaF = [{ k: "id", label: "ID" }, { k: "fee", label: "Delivery fee JOD (empty = confirmed by phone)", type: "number", step: "0.001" }, { k: "freeOver", label: "Free delivery above JOD (empty = never)", type: "number", step: "0.001" },
-      { k: "promoFree", label: "Opening promotion", type: "bool", on: "Free delivery in this area (the fee above stays saved)" }, { k: "active", label: "Active", type: "bool", on: "Offer this area" }, { k: "name", label: "Area name", type: "i18n" }];
+    const areaF = [{ k: "promoFree", label: "Opening promotion – free delivery", type: "bool", on: "ON: delivery in this area is FREE (the fee below stays saved and applies again when you switch this off)", full: true, cls: "promoF" }, { k: "id", label: "ID" }, { k: "fee", label: "Delivery fee JOD (empty = confirmed by phone)", type: "number", step: "0.001" }, { k: "freeOver", label: "Free delivery above JOD (empty = never)", type: "number", step: "0.001" },
+      { k: "active", label: "Active", type: "bool", on: "Offer this area" }, { k: "name", label: "Area name", type: "i18n" }];
     const promoCheck = r => { if (r.promoFree && r.fee == null) throw new Error("The opening promotion needs a saved delivery fee for this area"); };
     const saveAreas = async (areas) => { const v = Object.assign({}, del, { areas }); await saveSet("delivery", v); settings(); };
     $("#body").onclick = run(async e => {
+      const pb = e.target.closest("[data-promo]");
+      if (pb) {
+        const i = Number(pb.dataset.promo), a = del.areas[i], on = a.promoFree !== true;
+        if (!confirm(on ? `Turn ON the opening promotion for ${en(a.name)}? Delivery there becomes FREE for new orders (the JOD ${a.fee} fee stays saved).` : `Turn OFF the opening promotion for ${en(a.name)}? New orders pay the JOD ${a.fee} delivery fee again.`)) return;
+        const areas = del.areas.slice(); areas[i] = Object.assign({}, a, { promoFree: on }); await saveAreas(areas); return;
+      }
       const bt = e.target.closest("[data-area]");
       if (bt) { const i = Number(bt.dataset.area); modal("Delivery area", areaF, del.areas[i], async r => { r.fee = r.fee === "" ? null : r.fee; r.freeOver = r.freeOver === "" ? null : r.freeOver; promoCheck(r); const a = del.areas.slice(); a[i] = r; await saveAreas(a); },
         `<button class="bt r" id="delA">Delete area</button>`); $("#delA").onclick = run(async () => { if (!confirm("Delete this area?")) return; const a = del.areas.slice(); a.splice(i, 1); $(".modal").remove(); await saveAreas(a); }); }

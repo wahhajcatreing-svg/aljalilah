@@ -188,3 +188,19 @@ html:lang(ar) .sday .sdt{font-style:normal}
 /* opening delivery promotion: regular fee crossed out, then FREE */
 .tot .was{opacity:.55;font-weight:400}
 .tot .freeTag{color:#2f6b3a;font-weight:600;margin-inline-start:4px}
+/* ---- premium polish (2026-12) ---- */
+.ord .hero2 .adv2{display:inline-flex;align-items:center;gap:10px;margin:18px auto 0;max-width:min(92vw,560px);padding:10px 16px;border:1px solid rgba(165,127,86,.55);background:rgba(165,127,86,.10);font-family:var(--serif);font-style:italic;font-size:15.5px;line-height:1.45;color:var(--cream);text-align:start}
+html:lang(ar) .ord .hero2 .adv2{font-style:normal}
+.ord .hero2 .adv2 .dot{flex:none;width:7px;height:7px;transform:rotate(45deg);background:var(--gold)}
+.dish{transition:box-shadow .25s,transform .25s}
+@media(hover:hover){.dish:hover{box-shadow:0 10px 28px rgba(20,20,18,.10);transform:translateY(-2px)}}
+.dish .ph.ty{aspect-ratio:16/8}
+.dish .ph.ty .nm{font-size:21px}
+@media(max-width:640px){.dish .ph.ty{aspect-ratio:auto;min-height:92px;padding:14px}.dish .ph.ty .nm{font-size:19px;margin-top:6px}.dish .ph.ty .rule{display:none}}
+.chip{border-radius:3px;transition:border-color .15s,background .15s}
+.chip:hover:not(:disabled):not([aria-pressed=true]){border-color:var(--gold)}
+.chip:focus-visible,.add:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.add{border-radius:2px;transition:background .15s}
+.done.await .ref{border-color:var(--gold)}
+.done.await h1{color:var(--ink)}
+#paypanel{max-width:520px;margin:6px auto 22px;text-align:start}

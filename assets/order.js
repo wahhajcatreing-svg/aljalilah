@@ -74,7 +74,7 @@
   function drawShop() {
     const cats = C().categories.filter(c => c.active !== false && C().dishes.some(d => d.category === c.id && d.active !== false && d._items.some(i => i.active !== false)));
     $("#main").innerHTML = `
-      <section class="hero2">${JR.crescent()}<h1>${E(t("order.title"))}</h1><p>${E(t("order.intro"))}</p></section>
+      <section class="hero2">${JR.crescent()}<h1>${E(t("order.title"))}</h1><p>${E(t("order.intro"))}</p><div class="adv2"><span class="dot"></span>${E(t("home.advance"))}</div></section>
       <nav class="tabs" aria-label="${E(t("nav.menu"))}"><div class="row">${cats.map(c => `<a href="#${c.id}" data-id="${c.id}">${E(A.tr(c.short) || A.tr(c.name))}</a>`).join("")}</div></nav>
       ${banner()}
       <div class="shop"><div class="prods">${cats.map(catBlock).join("")}</div>
@@ -233,6 +233,7 @@
       else if (d.free && d.reason === "code") h += `<div class="hint2 ok">${E(t("order.freeByCode"))}</div>`;
       else if (d.free) h += `<div class="hint2 ok">${E(t("order.freeEarned", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver) }))}</div>`;
       else if (d.freeOver != null) h += `<div class="hint2">${E(t("order.freeHint", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver), left: A.num(Math.max(d.left, 0.001)) }))}</div>`;
+      if (q.deposit && q.deposit.required && !opts.noPay) h += `<div class="hint2 payhint">${E(t("pay.policy", { over: A.num(q.deposit.over), pct: A.num(q.deposit.pct) }))}</div>`;
       const g = S.gift;
       if (g && g.enabled && !opts.noGift) h += q.gift.eligible ? `<div class="hint2 ok">${E(t("gift.eligible"))}</div>`
         : `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`;
@@ -299,6 +300,7 @@
         <div class="full" id="sameday" aria-live="polite"></div>
         ${fld("notes", "textarea", { full: true, max: 800 })}
         <div class="full" id="giftwrap"></div>
+        <div class="full" id="paybox" aria-live="polite"></div>
         <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
         <div class="full notice">${E(t("checkout.notice"))}</div>
         <div class="full" id="ferr">${formErr ? `<div class="ferr" role="alert">${E(formErr)}</div>` : ""}</div>
@@ -323,7 +325,8 @@
     const q = quote(), g = C().settings.gift, gw = $("#giftwrap");
     s.innerHTML = q.lines.map(l => `<div class="sl"><div><div class="n">${E(A.tr(l.name))}</div><div class="s">${E(A.tr(l.size))} · ${E(A.num(l.qty))} × ${money(l.price)} ${E(A.per(l.unit))}</div></div><div>${money(l.total)}</div></div>`).join("")
       + (code ? `<div class="pmsg ${promoMsg && promoMsg.bad ? "bad" : "ok"}" style="margin-top:10px">${E(promoMsg ? promoMsg.text : code)}</div>` : "")
-      + totalsHtml(q, { noGift: true }) + errText(q).map(x => `<div class="cerr">${E(x)}</div>`).join("");
+      + totalsHtml(q, { noGift: true, noPay: true }) + errText(q).map(x => `<div class="cerr">${E(x)}</div>`).join("");
+    paintPayBox(q);
     if (gw && g && g.enabled) {
       if (q.gift.eligible) {
         if (!gw.dataset.on) {
@@ -336,6 +339,18 @@
         }
       } else { gw.dataset.on = ""; gw.innerHTML = `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`; if (giftChoice) { giftChoice = ""; SS.del("aj.gift"); } }
     }
+  }
+  /* advance payment: orders above the threshold (final total) pay pct % via CliQ after sending the order */
+  function paintPayBox(q) {
+    const b = $("#paybox"); if (!b) return;
+    const d = q.deposit;
+    if (!d || !d.required) { b.innerHTML = ""; return; }
+    b.innerHTML = `<section class="paysec"><div class="pk">${E(t("pay.title"))}</div>
+      <p class="paypol">${E(t("pay.policy", { over: A.num(d.over), pct: A.num(d.pct) }))}</p>
+      ${AJPay.amountsHtml(Object.assign({ status: "awaiting" }, d), t, A.money)}
+      <div class="paymeth sel"><span>${E(t("pay.method"))}</span><b>${E(t("pay.cliq"))}</b></div>
+      ${q.delivery.tbc ? `<p class="paynote">${E(t("pay.tbcNote"))}</p>` : ""}
+      <p class="paynote">${E(t("pay.afterOrder"))}</p></section>`;
   }
   /* ---------------- advance notice: follows the requested delivery date (24 h, or 3 h for a date in Ramadan) ---------------- */
   const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
@@ -438,7 +453,8 @@
     } catch (e) { r = { ok: false, error: "NETWORK" }; }
     busy = false; btn.disabled = false; btn.textContent = t("checkout.submit");
     if (r && r.ok) {
-      SS.set("aj.done", { ref: r.ref, invoiceNo: r.invoiceNo, viewKey: r.viewKey, total: r.quote.total, lines: r.quote.lines.map(l => `${A.num(l.qty)} × ${A.tr(l.name)} – ${A.tr(l.size)}`) });
+      SS.set("aj.done", { ref: r.ref, invoiceNo: r.invoiceNo, viewKey: r.viewKey, total: r.quote.total, lines: r.quote.lines.map(l => `${A.num(l.qty)} × ${A.tr(l.name)} – ${A.tr(l.size)}`),
+        payment: r.payment || { required: false }, tbc: !!(r.quote.delivery && r.quote.delivery.tbc) });
       A.clearCart(); ["aj.tok", "aj.code", "aj.gift"].forEach(k => SS.del(k)); code = ""; sq = null; promoMsg = null; giftChoice = "";
       view = "done"; history.replaceState({ v: "done" }, "", "#done"); draw(); scrollTo(0, 0); return;
     }
@@ -459,12 +475,19 @@
     if (!d) { view = "shop"; return drawShop(); }
     const inv = `invoice.html?ref=${encodeURIComponent(d.ref)}&k=${encodeURIComponent(d.viewKey)}&lang=${A.lang()}`;
     const wa = [t("done.waIntro", { ref: d.ref })].concat(d.lines, [t("order.total") + ": " + A.money(d.total)]).join("\n");
-    $("#main").innerHTML = `<div class="done">${JR.crescent()}<h1>${E(t("done.title"))}</h1>
+    const pay = d.payment && d.payment.required ? d.payment : null;
+    $("#main").innerHTML = `<div class="done ${pay ? "await" : ""}">${JR.crescent()}<h1>${E(t(pay ? "done.awaitTitle" : "done.title"))}</h1>
       <div class="ref"><span>${E(t("done.ref"))}</span><b><bdi>${E(d.ref)}</bdi></b></div>
-      <p>${E(t("done.next"))}</p>
+      <p>${E(pay ? t("done.awaitNext", { pct: A.num(pay.pct) }) : t("done.next"))}</p>
+      ${pay ? `<div id="paypanel"></div>` : ""}
       <div class="acts"><a class="go2" href="${E(inv)}" target="_blank" rel="noopener">${E(t("done.invoice"))}</a>
         <a class="go2 alt" href="${E(A.waLink(wa))}" target="_blank" rel="noopener">${E(t("done.whatsapp"))}</a>
         <button type="button" class="go2 alt" id="newOrder">${E(t("done.new"))}</button></div></div>`;
+    if (pay) {
+      const pc = C().settings.payment || {};
+      AJPay.mount($("#paypanel"), { ref: d.ref, k: d.viewKey, payment: pay, tbc: d.tbc, t, money: A.money, cliq: { alias: pc.cliqAlias || "", name: pc.cliqName || "" },
+        onChange: p => { d.payment = p; SS.set("aj.done", d); } });
+    }
     $("#newOrder").onclick = () => { SS.del("aj.done"); view = "shop"; history.replaceState(null, "", location.pathname); draw(); scrollTo(0, 0); };
   }
 

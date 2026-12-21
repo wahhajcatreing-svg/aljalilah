@@ -29,6 +29,10 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); 
 
   // status change
   await page.locator(".ord2").first().locator("> summary").click();
+  ok(await page.locator(`[data-status="${ord.ref}"] option[value="confirmed"]`).isDisabled(), "order above JOD 50: 'Confirmed' locked until the advance is verified");
+  await page.locator(`[data-verify="${ord.ref}"]`).click(); await page.waitForTimeout(500);
+  ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "deposit_verified", "advance marked as verified by the owner");
+  await page.locator(".ord2").first().locator("> summary").click();
   await page.locator(`[data-status="${ord.ref}"]`).selectOption("confirmed"); await page.waitForTimeout(400);
   ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "confirmed", "status changed to Confirmed (saved in the Sheet)");
   // invoice PDF download

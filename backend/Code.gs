@@ -27,11 +27,15 @@ var TABLES = {
   Dishes: { key: "id", cols: ["id", "category", "order", "active", "image"], i18n: ["name", "desc", "section", "column"] },
   Items: { key: "id", cols: ["id", "dish", "order", "active", "available", "orderable", "price", "unit", "minQty", "step", "maxQty", "weightRange", "flag", "image"], i18n: ["size", "note"] },
   Discounts: { key: "code", cols: ["code", "active", "type", "value", "minOrder", "maxDiscount", "maxUses", "used", "start", "end", "scope", "phones", "campaign", "label"] },
-  Orders: { key: "ref", cols: ["ref", "invoiceNo", "createdAt", "status", "lang", "name", "phone", "whatsapp", "area", "neighborhood", "address", "date", "time", "notes", "promo", "subtotal", "discount", "delivery", "total", "gift", "summary", "json", "token", "viewKey", "pdfId", "pdfOwnerId", "emailStatus", "whatsappStatus", "log"] }
+  Orders: { key: "ref", cols: ["ref", "invoiceNo", "createdAt", "status", "lang", "name", "phone", "whatsapp", "area", "neighborhood", "address", "date", "time", "notes", "promo", "subtotal", "discount", "delivery", "total", "gift", "summary", "json", "token", "viewKey", "pdfId", "pdfOwnerId", "emailStatus", "whatsappStatus", "log", "payStatus", "deposit", "balance", "payRef"] }
 };
 var BOOL = ["active", "available", "orderable", "weightRange"];
-var NUM = ["order", "price", "minQty", "step", "maxQty", "value", "minOrder", "maxDiscount", "maxUses", "used", "subtotal", "discount", "delivery", "total"];
-var STATUSES = ["new", "review", "confirmed", "preparing", "out", "completed", "cancelled"];
+var NUM = ["order", "price", "minQty", "step", "maxQty", "value", "minOrder", "maxDiscount", "maxUses", "used", "subtotal", "discount", "delivery", "total", "deposit", "balance"];
+var STATUSES = ["new", "awaiting_payment", "payment_review", "deposit_verified", "payment_issue", "review", "confirmed", "preparing", "out", "completed", "cancelled"];
+/* an order that needs an advance payment can only move to these statuses after the owner has verified the payment */
+var NEEDS_DEPOSIT_ = ["confirmed", "preparing", "out", "completed"];
+/* advance payment (CliQ) – used until the owner saves "payment" in the dashboard (Settings ▸ Advance payment) */
+var PAYMENT_DEFAULTS_ = { enabled: true, depositOver: 50, depositPct: 50, cliqAlias: "WCATERING", cliqName: "WAHHAJ ABURAYYAN" };
 var TZ = "Asia/Amman";
 
 /* ------------------------------------------------------------------ */
@@ -54,6 +58,7 @@ function doPost(e) {
   try {
     if (body.action === "quote") return json_(apiQuote_(body));
     if (body.action === "order") return json_(apiOrder_(body));
+    if (body.action === "payref") return json_(apiPayRef_(body));
     if (body.action === "admin") return json_(apiAdmin_(body));
     return json_({ ok: false, error: "UNKNOWN_ACTION" });
   } catch (err) {
@@ -154,6 +159,9 @@ function readSettings_() {
   if (hit) return JSON.parse(hit);
   var v = sheet_("Settings").getDataRange().getValues(), s = {};
   for (var r = 1; r < v.length; r++) if (v[r][0]) { try { s[v[r][0]] = JSON.parse(v[r][1]); } catch (e) { s[v[r][0]] = v[r][1]; } }
+  var pay = s.payment && typeof s.payment === "object" ? s.payment : {};
+  Object.keys(PAYMENT_DEFAULTS_).forEach(function (k) { if (pay[k] === undefined || pay[k] === null || pay[k] === "") pay[k] = PAYMENT_DEFAULTS_[k]; });
+  s.payment = pay;
   cache.put("settings", JSON.stringify(s), 21600);
   return s;
 }
@@ -182,7 +190,50 @@ var UI_DEFAULTS_ = {
   "hours.ramadan": { en: "During Ramadan we deliver from 12:00 noon until 3:00 AM.", ar: "خلال شهر رمضان نوصّل طلباتكم من الساعة 12 ظهراً حتى الساعة 3 فجراً.", tr: "Ramazan boyunca öğlen 12:00'den gece 03:00'e kadar teslimat yapıyoruz.", es: "Durante el Ramadán entregamos de 12:00 del mediodía a 3:00 de la madrugada.", fr: "Pendant le Ramadan, nous livrons de 12 h (midi) à 3 h du matin.", bg: "По време на Рамазан доставяме от 12:00 на обяд до 3:00 през нощта.", ru: "Во время Рамадана мы доставляем с 12:00 до 3:00 ночи.", uk: "Під час Рамадану ми доставляємо з 12:00 до 3:00 ночі." },
   "err.hours": { en: "This time is outside our delivery hours. The earliest time we can accept is {earliest}. Please choose another time.", ar: "هذا الوقت خارج أوقات التوصيل لدينا. أقرب موعد يمكننا قبوله هو {earliest}. يرجى اختيار موعد آخر.", tr: "Bu saat teslimat saatlerimizin dışında. Kabul edebileceğimiz en erken zaman {earliest}. Lütfen başka bir saat seçin.", es: "Esta hora está fuera de nuestro horario de entrega. Lo más pronto que podemos aceptar es {earliest}. Elija otra hora, por favor.", fr: "Cette heure est en dehors de nos horaires de livraison. Le plus tôt possible est {earliest}. Merci de choisir une autre heure.", bg: "Този час е извън работното ни време за доставка. Най-ранният възможен час е {earliest}. Моля, изберете друг час.", ru: "Это время вне наших часов доставки. Самое раннее возможное время — {earliest}. Пожалуйста, выберите другое время.", uk: "Цей час поза нашими годинами доставки. Найраніший можливий час — {earliest}. Будь ласка, оберіть інший час." },
   "delivery.promoLine": { en: "Delivery within {area} – {was} {free}", ar: "التوصيل داخل {area} – {was} {free}", tr: "{area} içi teslimat – {was} {free}", es: "Entrega en {area}: {was} {free}", fr: "Livraison à {area} : {was} {free}", bg: "Доставка в {area} – {was} {free}", ru: "Доставка по {area} — {was} {free}", uk: "Доставка по {area} — {was} {free}" },
-  "delivery.promo": { en: "Complimentary Delivery – Our Opening Gift to You! 🎁", ar: "التوصيل هدية منا بمناسبة الافتتاح 🎁", tr: "Ücretsiz Teslimat – Açılışımıza Özel Size Hediyemiz! 🎁", es: "Entrega gratuita: ¡nuestro regalo de inauguración para usted! 🎁", fr: "Livraison offerte – notre cadeau d'ouverture pour vous ! 🎁", bg: "Безплатна доставка – нашият подарък за откриването! 🎁", ru: "Бесплатная доставка — наш подарок в честь открытия! 🎁", uk: "Безкоштовна доставка — наш подарунок з нагоди відкриття! 🎁" }
+  "delivery.promo": { en: "Complimentary Delivery – Our Opening Gift to You! 🎁", ar: "التوصيل هدية منا بمناسبة الافتتاح 🎁", tr: "Ücretsiz Teslimat – Açılışımıza Özel Size Hediyemiz! 🎁", es: "Entrega gratuita: ¡nuestro regalo de inauguración para usted! 🎁", fr: "Livraison offerte – notre cadeau d'ouverture pour vous ! 🎁", bg: "Безплатна доставка – нашият подарък за откриването! 🎁", ru: "Бесплатная доставка — наш подарок в честь открытия! 🎁", uk: "Безкоштовна доставка — наш подарунок з нагоди відкриття! 🎁" },
+  "pay.title": { en: "Advance payment", ar: "الدفعة المقدّمة", tr: "Ön ödeme", es: "Pago por adelantado", fr: "Acompte", bg: "Авансово плащане", ru: "Предоплата", uk: "Передоплата" },
+  "pay.policy": { en: "Orders above JOD {over} are confirmed with a {pct}% advance payment.", ar: "الطلبات التي تزيد قيمتها على {over} د.أ تُثبَّت بدفعة مقدّمة بنسبة {pct}٪.", tr: "{over} JOD üzerindeki siparişler %{pct} ön ödeme ile onaylanır.", es: "Los pedidos superiores a {over} JOD se confirman con un pago por adelantado del {pct}%.", fr: "Les commandes de plus de {over} JOD sont confirmées par un acompte de {pct} %.", bg: "Поръчките над {over} JOD се потвърждават с авансово плащане от {pct}%.", ru: "Заказы на сумму свыше {over} JOD подтверждаются после предоплаты {pct}%.", uk: "Замовлення на суму понад {over} JOD підтверджуються після передоплати {pct}%." },
+  "pay.total": { en: "Order total", ar: "إجمالي الطلب", tr: "Sipariş toplamı", es: "Total del pedido", fr: "Total de la commande", bg: "Обща сума на поръчката", ru: "Сумма заказа", uk: "Сума замовлення" },
+  "pay.advance": { en: "Advance payment ({pct}%)", ar: "الدفعة المقدّمة ({pct}٪)", tr: "Ön ödeme (%{pct})", es: "Pago por adelantado ({pct}%)", fr: "Acompte ({pct} %)", bg: "Авансово плащане ({pct}%)", ru: "Предоплата ({pct}%)", uk: "Передоплата ({pct}%)" },
+  "pay.balance": { en: "Remaining balance", ar: "المبلغ المتبقي", tr: "Kalan tutar", es: "Saldo pendiente", fr: "Solde restant", bg: "Оставаща сума", ru: "Остаток к оплате", uk: "Залишок до сплати" },
+  "pay.method": { en: "Payment method", ar: "طريقة الدفع", tr: "Ödeme yöntemi", es: "Método de pago", fr: "Moyen de paiement", bg: "Начин на плащане", ru: "Способ оплаты", uk: "Спосіб оплати" },
+  "pay.cliq": { en: "CliQ – Bank Transfer", ar: "CliQ – تحويل بنكي", tr: "CliQ – Banka havalesi", es: "CliQ – Transferencia bancaria", fr: "CliQ – Virement bancaire", bg: "CliQ – Банков превод", ru: "CliQ – Банковский перевод", uk: "CliQ – Банківський переказ" },
+  "pay.afterOrder": { en: "After you send your order, the CliQ details for the advance payment will appear. Your order is confirmed once our team has verified the payment.", ar: "بعد إرسال طلبك ستظهر لك بيانات CliQ لسداد الدفعة المقدّمة، ويُثبَّت طلبك بعد أن يتحقق فريقنا من وصول الدفعة.", tr: "Siparişinizi gönderdikten sonra ön ödeme için CliQ bilgileri görünecektir. Ödeme ekibimiz tarafından doğrulandığında siparişiniz onaylanır.", es: "Después de enviar su pedido verá los datos de CliQ para el pago por adelantado. Su pedido se confirma cuando nuestro equipo haya verificado el pago.", fr: "Après l'envoi de votre commande, les coordonnées CliQ pour l'acompte s'afficheront. Votre commande est confirmée dès que notre équipe a vérifié le paiement.", bg: "След изпращане на поръчката ще видите данните за CliQ за авансовото плащане. Поръчката се потвърждава, след като екипът ни провери плащането.", ru: "После отправки заказа появятся реквизиты CliQ для предоплаты. Заказ подтверждается после того, как наша команда проверит платёж.", uk: "Після надсилання замовлення з'являться реквізити CliQ для передоплати. Замовлення підтверджується після того, як наша команда перевірить платіж." },
+  "pay.button": { en: "Pay {pct}% Advance via CliQ", ar: "ادفع {pct}٪ مقدّماً عبر CliQ", tr: "%{pct} ön ödemeyi CliQ ile yapın", es: "Pagar el {pct}% por adelantado con CliQ", fr: "Payer l'acompte de {pct} % via CliQ", bg: "Платете {pct}% аванс чрез CliQ", ru: "Оплатить {pct}% предоплаты через CliQ", uk: "Сплатити {pct}% передоплати через CliQ" },
+  "pay.alias": { en: "CliQ alias", ar: "الاسم المستعار (Alias) في CliQ", tr: "CliQ takma adı (alias)", es: "Alias de CliQ", fr: "Alias CliQ", bg: "CliQ псевдоним (alias)", ru: "Псевдоним CliQ (alias)", uk: "Псевдонім CliQ (alias)" },
+  "pay.name": { en: "Beneficiary name", ar: "اسم المستفيد", tr: "Alıcı adı", es: "Nombre del beneficiario", fr: "Nom du bénéficiaire", bg: "Име на получателя", ru: "Имя получателя", uk: "Ім'я отримувача" },
+  "pay.amount": { en: "Amount to transfer", ar: "المبلغ المطلوب تحويله", tr: "Gönderilecek tutar", es: "Importe a transferir", fr: "Montant à virer", bg: "Сума за превод", ru: "Сумма перевода", uk: "Сума переказу" },
+  "pay.copy": { en: "Copy", ar: "نسخ", tr: "Kopyala", es: "Copiar", fr: "Copier", bg: "Копирай", ru: "Копировать", uk: "Копіювати" },
+  "pay.copied": { en: "Copied", ar: "تم النسخ", tr: "Kopyalandı", es: "Copiado", fr: "Copié", bg: "Копирано", ru: "Скопировано", uk: "Скопійовано" },
+  "pay.steps": { en: "Please open your banking app, choose CliQ and transfer the advance amount to the alias above. Make sure the beneficiary name matches before you confirm the transfer.", ar: "يرجى فتح تطبيق البنك الخاص بك واختيار CliQ، ثم تحويل مبلغ الدفعة المقدّمة إلى الاسم المستعار أعلاه، مع التأكد من تطابق اسم المستفيد قبل تأكيد التحويل.", tr: "Lütfen bankacılık uygulamanızı açın, CliQ'i seçin ve ön ödeme tutarını yukarıdaki takma ada gönderin. Havaleyi onaylamadan önce alıcı adının eşleştiğinden emin olun.", es: "Abra su aplicación bancaria, elija CliQ y transfiera el importe del pago por adelantado al alias indicado. Compruebe que el nombre del beneficiario coincide antes de confirmar la transferencia.", fr: "Ouvrez votre application bancaire, choisissez CliQ et virez le montant de l'acompte à l'alias ci-dessus. Vérifiez que le nom du bénéficiaire correspond avant de confirmer le virement.", bg: "Отворете банковото си приложение, изберете CliQ и преведете сумата на аванса към псевдонима по-горе. Уверете се, че името на получателя съвпада, преди да потвърдите превода.", ru: "Откройте банковское приложение, выберите CliQ и переведите сумму предоплаты на указанный выше псевдоним. Перед подтверждением перевода убедитесь, что имя получателя совпадает.", uk: "Відкрийте банківський застосунок, оберіть CliQ і переведіть суму передоплати на вказаний вище псевдонім. Перед підтвердженням переказу переконайтеся, що ім'я отримувача збігається." },
+  "pay.refLabel": { en: "Transfer reference / transaction number", ar: "الرقم المرجعي للتحويل / رقم العملية", tr: "Havale referansı / işlem numarası", es: "Referencia de la transferencia / número de operación", fr: "Référence du virement / numéro de transaction", bg: "Референция на превода / номер на транзакцията", ru: "Номер перевода / номер транзакции", uk: "Номер переказу / номер транзакції" },
+  "pay.refHint": { en: "You will find it in your banking app after the transfer.", ar: "تجده في تطبيق البنك بعد إتمام التحويل.", tr: "Havaleden sonra bankacılık uygulamanızda bulabilirsiniz.", es: "Lo encontrará en su aplicación bancaria después de la transferencia.", fr: "Vous le trouverez dans votre application bancaire après le virement.", bg: "Ще го намерите в банковото приложение след превода.", ru: "Его можно найти в банковском приложении после перевода.", uk: "Його можна знайти в банківському застосунку після переказу." },
+  "pay.done": { en: "I have completed the transfer", ar: "لقد أتممت التحويل", tr: "Havaleyi tamamladım", es: "He realizado la transferencia", fr: "J'ai effectué le virement", bg: "Направих превода", ru: "Я выполнил(а) перевод", uk: "Я здійснив(ла) переказ" },
+  "pay.errRef": { en: "Please enter the transfer reference / transaction number.", ar: "يرجى إدخال الرقم المرجعي للتحويل / رقم العملية.", tr: "Lütfen havale referansını / işlem numarasını girin.", es: "Introduzca la referencia de la transferencia / número de operación.", fr: "Veuillez saisir la référence du virement / numéro de transaction.", bg: "Въведете референцията на превода / номера на транзакцията.", ru: "Введите номер перевода / номер транзакции.", uk: "Введіть номер переказу / номер транзакції." },
+  "pay.sending": { en: "Sending…", ar: "جارٍ الإرسال…", tr: "Gönderiliyor…", es: "Enviando…", fr: "Envoi…", bg: "Изпращане…", ru: "Отправка…", uk: "Надсилання…" },
+  "pay.sent": { en: "Thank you. We have received your transfer reference. Our team will verify the payment and then confirm your order.", ar: "شكراً لك. وصلنا الرقم المرجعي لتحويلك، وسيتحقق فريقنا من الدفعة ثم يثبّت طلبك.", tr: "Teşekkürler. Havale referansınızı aldık. Ekibimiz ödemeyi doğruladıktan sonra siparişinizi onaylayacak.", es: "Gracias. Hemos recibido la referencia de su transferencia. Nuestro equipo verificará el pago y después confirmará su pedido.", fr: "Merci. Nous avons bien reçu la référence de votre virement. Notre équipe vérifiera le paiement puis confirmera votre commande.", bg: "Благодарим ви. Получихме референцията на превода. Екипът ни ще провери плащането и след това ще потвърди поръчката ви.", ru: "Спасибо. Мы получили номер вашего перевода. Наша команда проверит платёж и затем подтвердит заказ.", uk: "Дякуємо. Ми отримали номер вашого переказу. Наша команда перевірить платіж і потім підтвердить замовлення." },
+  "pay.failed": { en: "We could not send the reference. Please try again, or contact us on WhatsApp.", ar: "تعذّر إرسال الرقم المرجعي. يرجى المحاولة مرة أخرى أو التواصل معنا عبر واتساب.", tr: "Referans gönderilemedi. Lütfen tekrar deneyin veya bize WhatsApp'tan ulaşın.", es: "No hemos podido enviar la referencia. Inténtelo de nuevo o contáctenos por WhatsApp.", fr: "Impossible d'envoyer la référence. Réessayez ou contactez-nous sur WhatsApp.", bg: "Референцията не можа да бъде изпратена. Опитайте отново или се свържете с нас в WhatsApp.", ru: "Не удалось отправить номер. Попробуйте ещё раз или напишите нам в WhatsApp.", uk: "Не вдалося надіслати номер. Спробуйте ще раз або напишіть нам у WhatsApp." },
+  "pay.verified": { en: "Your advance payment has been received and verified. Thank you.", ar: "وصلت دفعتك المقدّمة وتم التحقق منها. شكراً لك.", tr: "Ön ödemeniz alındı ve doğrulandı. Teşekkürler.", es: "Hemos recibido y verificado su pago por adelantado. Gracias.", fr: "Votre acompte a été reçu et vérifié. Merci.", bg: "Авансовото ви плащане е получено и проверено. Благодарим ви.", ru: "Ваша предоплата получена и подтверждена. Спасибо.", uk: "Вашу передоплату отримано та підтверджено. Дякуємо." },
+  "pay.issue": { en: "We could not verify your transfer yet. Please check the details and send the reference again, or contact us.", ar: "لم نتمكن من التحقق من تحويلك بعد. يرجى مراجعة البيانات وإرسال الرقم المرجعي مرة أخرى أو التواصل معنا.", tr: "Havalenizi henüz doğrulayamadık. Lütfen bilgileri kontrol edip referansı yeniden gönderin veya bize ulaşın.", es: "Aún no hemos podido verificar su transferencia. Revise los datos y envíe de nuevo la referencia, o contáctenos.", fr: "Nous n'avons pas encore pu vérifier votre virement. Vérifiez les informations et renvoyez la référence, ou contactez-nous.", bg: "Все още не можем да потвърдим превода ви. Проверете данните и изпратете референцията отново или се свържете с нас.", ru: "Мы пока не смогли подтвердить ваш перевод. Проверьте данные и отправьте номер ещё раз или свяжитесь с нами.", uk: "Ми поки не змогли підтвердити ваш переказ. Перевірте дані та надішліть номер ще раз або зв'яжіться з нами." },
+  "pay.received": { en: "Advance payment received", ar: "الدفعة المقدّمة المستلمة", tr: "Alınan ön ödeme", es: "Pago por adelantado recibido", fr: "Acompte reçu", bg: "Получено авансово плащане", ru: "Получена предоплата", uk: "Отримана передоплата" },
+  "pay.yourRef": { en: "Your transfer reference", ar: "الرقم المرجعي لتحويلك", tr: "Havale referansınız", es: "Referencia de su transferencia", fr: "Référence de votre virement", bg: "Референция на вашия превод", ru: "Номер вашего перевода", uk: "Номер вашого переказу" },
+  "pay.tbcNote": { en: "The delivery fee outside Amman is confirmed by phone and is not included in these amounts.", ar: "رسوم التوصيل خارج عمّان تُحدَّد هاتفياً وهي غير مشمولة في هذه المبالغ.", tr: "Amman dışı teslimat ücreti telefonla teyit edilir ve bu tutarlara dahil değildir.", es: "La tarifa de entrega fuera de Amán se confirma por teléfono y no está incluida en estos importes.", fr: "Les frais de livraison hors d'Amman sont confirmés par téléphone et ne sont pas inclus dans ces montants.", bg: "Таксата за доставка извън Аман се потвърждава по телефона и не е включена в тези суми.", ru: "Стоимость доставки за пределы Аммана уточняется по телефону и не входит в эти суммы.", uk: "Вартість доставки за межі Аммана уточнюється телефоном і не входить у ці суми." },
+  "done.awaitTitle": { en: "Thank you — one last step to confirm your order", ar: "شكراً لك — خطوة أخيرة لتثبيت طلبك", tr: "Teşekkürler — siparişinizi onaylamak için son bir adım", es: "Gracias: un último paso para confirmar su pedido", fr: "Merci — une dernière étape pour confirmer votre commande", bg: "Благодарим ви — остава една стъпка до потвърждаване на поръчката", ru: "Спасибо — остался последний шаг для подтверждения заказа", uk: "Дякуємо — залишився останній крок для підтвердження замовлення" },
+  "done.awaitNext": { en: "Your order has been received and its number is reserved. To confirm it, please pay the {pct}% advance payment via CliQ.", ar: "تم استلام طلبك وحجز رقمه. لتثبيت الطلب يرجى سداد الدفعة المقدّمة بنسبة {pct}٪ عبر CliQ.", tr: "Siparişiniz alındı ve numarası ayrıldı. Onaylamak için lütfen %{pct} ön ödemeyi CliQ ile yapın.", es: "Hemos recibido su pedido y su número está reservado. Para confirmarlo, realice el pago por adelantado del {pct}% con CliQ.", fr: "Votre commande a bien été reçue et son numéro est réservé. Pour la confirmer, veuillez régler l'acompte de {pct} % via CliQ.", bg: "Поръчката ви е получена и номерът ѝ е запазен. За да я потвърдите, платете {pct}% аванс чрез CliQ.", ru: "Ваш заказ получен, номер зарезервирован. Чтобы подтвердить заказ, внесите предоплату {pct}% через CliQ.", uk: "Ваше замовлення отримано, номер зарезервовано. Щоб підтвердити замовлення, внесіть передоплату {pct}% через CliQ." },
+  "status.awaiting_payment": { en: "Awaiting advance payment", ar: "بانتظار الدفعة المقدّمة", tr: "Ön ödeme bekleniyor", es: "Pendiente del pago por adelantado", fr: "En attente de l'acompte", bg: "Очаква се авансово плащане", ru: "Ожидается предоплата", uk: "Очікується передоплата" },
+  "status.payment_review": { en: "Advance payment – pending verification", ar: "الدفعة المقدّمة – قيد التحقق", tr: "Ön ödeme – doğrulama bekleniyor", es: "Pago por adelantado: pendiente de verificación", fr: "Acompte – vérification en cours", bg: "Авансово плащане – очаква проверка", ru: "Предоплата – ожидает проверки", uk: "Передоплата – очікує перевірки" },
+  "status.deposit_verified": { en: "Advance payment received", ar: "تم استلام الدفعة المقدّمة", tr: "Ön ödeme alındı", es: "Pago por adelantado recibido", fr: "Acompte reçu", bg: "Авансовото плащане е получено", ru: "Предоплата получена", uk: "Передоплату отримано" },
+  "status.payment_issue": { en: "Payment needs follow-up", ar: "الدفعة بحاجة إلى متابعة", tr: "Ödeme takip gerektiriyor", es: "El pago requiere seguimiento", fr: "Paiement à vérifier avec vous", bg: "Плащането изисква проверка", ru: "Требуется уточнение по оплате", uk: "Потрібне уточнення щодо оплати" },
+  "adm.payment": { en: "Advance payment (CliQ)", ar: "الدفعة المقدّمة (CliQ)", tr: "Ön ödeme (CliQ)", es: "Pago por adelantado (CliQ)", fr: "Acompte (CliQ)", bg: "Авансово плащане (CliQ)", ru: "Предоплата (CliQ)", uk: "Передоплата (CliQ)" },
+  "adm.ref": { en: "Customer's transfer reference", ar: "الرقم المرجعي من العميل", tr: "Müşterinin havale referansı", es: "Referencia del cliente", fr: "Référence du client", bg: "Референция от клиента", ru: "Номер перевода от клиента", uk: "Номер переказу від клієнта" },
+  "adm.noRef": { en: "No reference sent yet", ar: "لم يُرسَل رقم مرجعي بعد", tr: "Henüz referans gönderilmedi", es: "Aún no se ha enviado ninguna referencia", fr: "Aucune référence envoyée pour l'instant", bg: "Все още няма изпратена референция", ru: "Номер ещё не отправлен", uk: "Номер ще не надіслано" },
+  "adm.verify": { en: "Mark advance as verified", ar: "تأكيد استلام الدفعة المقدّمة", tr: "Ön ödemeyi doğrulandı olarak işaretle", es: "Marcar el adelanto como verificado", fr: "Marquer l'acompte comme vérifié", bg: "Отбележи аванса като проверен", ru: "Отметить предоплату как проверенную", uk: "Позначити передоплату як перевірену" },
+  "adm.verifyAsk": { en: "Only continue if you have checked your bank account and received {amount} for order {ref}.", ar: "تابع فقط إذا تحققت من حسابك البنكي ووصلك مبلغ {amount} للطلب {ref}.", tr: "Yalnızca banka hesabınızı kontrol ettiyseniz ve {ref} siparişi için {amount} aldıysanız devam edin.", es: "Continúe solo si ha comprobado su cuenta bancaria y ha recibido {amount} por el pedido {ref}.", fr: "Ne continuez que si vous avez vérifié votre compte bancaire et reçu {amount} pour la commande {ref}.", bg: "Продължете само ако сте проверили банковата си сметка и сте получили {amount} за поръчка {ref}.", ru: "Продолжайте, только если вы проверили банковский счёт и получили {amount} по заказу {ref}.", uk: "Продовжуйте, лише якщо ви перевірили банківський рахунок і отримали {amount} за замовлення {ref}." },
+  "adm.issue": { en: "Payment needs follow-up", ar: "الدفعة بحاجة إلى متابعة", tr: "Ödeme takip gerektiriyor", es: "El pago requiere seguimiento", fr: "Paiement à vérifier", bg: "Плащането изисква проверка", ru: "Требуется уточнение по оплате", uk: "Потрібне уточнення щодо оплати" },
+  "adm.mustVerify": { en: "Verify the advance payment before confirming this order.", ar: "تحقّق من الدفعة المقدّمة قبل تأكيد هذا الطلب.", tr: "Bu siparişi onaylamadan önce ön ödemeyi doğrulayın.", es: "Verifique el pago por adelantado antes de confirmar este pedido.", fr: "Vérifiez l'acompte avant de confirmer cette commande.", bg: "Проверете авансовото плащане, преди да потвърдите поръчката.", ru: "Проверьте предоплату, прежде чем подтверждать заказ.", uk: "Перевірте передоплату, перш ніж підтверджувати замовлення." },
+  "adm.toVerify": { en: "Advance payments to verify", ar: "دفعات مقدّمة بانتظار التحقق", tr: "Doğrulanacak ön ödemeler", es: "Pagos por adelantado por verificar", fr: "Acomptes à vérifier", bg: "Авансови плащания за проверка", ru: "Предоплаты для проверки", uk: "Передоплати для перевірки" },
+  "adm.history": { en: "Payment history", ar: "سجل الدفع", tr: "Ödeme geçmişi", es: "Historial de pagos", fr: "Historique du paiement", bg: "История на плащането", ru: "История оплаты", uk: "Історія оплати" },
+  "adm.note": { en: "Note (optional)", ar: "ملاحظة (اختيارية)", tr: "Not (isteğe bağlı)", es: "Nota (opcional)", fr: "Note (facultative)", bg: "Бележка (по избор)", ru: "Примечание (необязательно)", uk: "Примітка (необов'язково)" }
 };
 function readUI_() {
   var v = sheet_("UI").getDataRange().getValues(), head = v[0].map(String), ui = {};
@@ -292,7 +343,7 @@ function apiOrder_(b) {
   try {
     /* duplicate protection: the same checkout token always returns the first order */
     var dup = CacheService.getScriptCache().get("tok:" + token) || findByToken_(token);
-    if (dup) { var o0 = JSON.parse(getOrderRow_(dup).json); return { ok: true, duplicate: true, ref: o0.ref, invoiceNo: o0.invoiceNo, viewKey: o0.viewKey, quote: o0.quote }; }
+    if (dup) { var r0 = getOrderRow_(dup), o0 = JSON.parse(r0.json); return { ok: true, duplicate: true, ref: o0.ref, invoiceNo: o0.invoiceNo, viewKey: o0.viewKey, quote: o0.quote, status: r0.status || o0.status, payment: publicPayment_(o0.payment) }; }
 
     var cat = publicCatalog_(), code = String(b.code || "").trim().toUpperCase().slice(0, 40);
     var disc = code ? findDiscount_(code) : null;
@@ -308,26 +359,32 @@ function apiOrder_(b) {
     var slim = function (m) { var o = {}; if (!m || typeof m !== "object") return m; keep.forEach(function (l) { if (m[l] != null) o[l] = m[l]; }); return o; };
     q.lines.forEach(function (l) { l.name = slim(l.name); l.size = slim(l.size); });
     var giftOpt = q.gift.choice ? (settings.gift.options || []).filter(function (o) { return o.id === q.gift.choice; })[0] : null;
+    var now = nowStr_(), dep = q.deposit || { required: false };
+    /* above the threshold: the order waits for the advance payment – it is never "confirmed" until the owner verifies it */
+    var status = dep.required ? "awaiting_payment" : "new";
+    var payment = dep.required ? { required: true, method: "cliq", pct: dep.pct, over: dep.over, total: dep.total, amount: dep.amount, balance: dep.balance,
+      status: "awaiting", received: 0, reference: "", history: [{ at: now, event: "awaiting", by: "system" }] } : { required: false };
     order = {
-      ref: ref, invoiceNo: ref, createdAt: nowStr_(), status: "new", lang: lang,
+      ref: ref, invoiceNo: ref, createdAt: now, status: status, lang: lang, payment: payment,
       customer: { name: name, phone: phone, whatsapp: wa, area: area, areaName: areaName_(settings, area), neighborhood: hood, address: addr, date: date, time: time, notes: notes },
       quote: q, gift: giftOpt ? { id: giftOpt.id, title: giftOpt.title, text: giftOpt.text } : null,
       token: token, viewKey: rand_(24)
     };
     writeRecord_("Orders", {
-      ref: ref, invoiceNo: order.invoiceNo, createdAt: order.createdAt, status: "new", lang: lang, name: name, phone: phone,
+      ref: ref, invoiceNo: order.invoiceNo, createdAt: order.createdAt, status: status, lang: lang, name: name, phone: phone,
       whatsapp: wa, area: area, neighborhood: hood, address: addr, date: date, time: time, notes: notes,
       promo: q.discount ? q.discount.code : "", subtotal: q.subtotal, discount: q.discount ? q.discount.amount : 0,
       delivery: q.delivery.tbc ? "TBC" : (q.delivery.free ? 0 : q.delivery.fee), total: q.total,
       gift: giftOpt ? giftOpt.title.en : "", summary: summary_(q, "en"), json: JSON.stringify(order), token: token, viewKey: order.viewKey,
-      emailStatus: "pending", whatsappStatus: "", log: order.createdAt + " new"
+      emailStatus: "pending", whatsappStatus: "", log: order.createdAt + " " + status,
+      payStatus: dep.required ? "awaiting" : "", deposit: dep.required ? dep.amount : "", balance: dep.required ? dep.balance : "", payRef: ""
     });
     if (q.discount && disc) { disc.used = (Number(disc.used) || 0) + 1; writeRecord_("Discounts", { code: disc.code, used: disc.used }); }
     CacheService.getScriptCache().put("tok:" + token, ref, 21600);
   } finally { try { SpreadsheetApp.flush(); } catch (e) { } lock.releaseLock(); }
 
   notify_(order);                      // invoice PDF + email + WhatsApp (errors are recorded, never lost)
-  return { ok: true, ref: order.ref, invoiceNo: order.invoiceNo, viewKey: order.viewKey, quote: order.quote };
+  return { ok: true, ref: order.ref, invoiceNo: order.invoiceNo, viewKey: order.viewKey, quote: order.quote, status: order.status, payment: publicPayment_(order.payment) };
 }
 
 /* Order number = invoice number = YYMMDDNN (Amman date + running number of that day, 01, 02 …).
@@ -400,7 +457,74 @@ function customerInvoice_(ref, key) {
   if (!row || String(row.viewKey) !== String(key)) return { ok: false, error: "NOT_FOUND" };
   var o = JSON.parse(row.json);
   return { ok: true, order: { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: row.status || o.status, lang: o.lang, invoiceLang: invLang_(o),
-    customer: o.customer, quote: o.quote, gift: o.gift }, business: readSettings_().business, ui: readUI_() };
+    customer: o.customer, quote: o.quote, gift: o.gift, payment: publicPayment_(o.payment) }, business: readSettings_().business, cliq: cliq_(), ui: readUI_() };
+}
+
+/* ------------------------------------------------------------------ */
+/* Advance payment (CliQ): the customer reports the transfer reference, */
+/* the owner verifies it in the dashboard. Nothing is ever marked paid  */
+/* automatically – a customer's report only puts it up for verification.*/
+/* ------------------------------------------------------------------ */
+function paymentSetting_(v) {
+  v = v || {};
+  var over = Number(v.depositOver), pct = Number(v.depositPct);
+  if (!(over >= 0)) throw new Error("Enter the order amount above which an advance payment is needed");
+  if (!(pct > 0 && pct <= 100)) throw new Error("The advance payment must be between 1 and 100 %");
+  var alias = str_(v.cliqAlias, 60), name = str_(v.cliqName, 80);
+  if (!alias || !name) throw new Error("Enter the CliQ alias and the beneficiary name");
+  return { enabled: v.enabled !== false, depositOver: over, depositPct: pct, cliqAlias: alias, cliqName: name };
+}
+function publicPayment_(p) {
+  if (!p || !p.required) return { required: false };
+  return { required: true, method: p.method || "cliq", pct: p.pct, over: p.over, total: p.total, amount: p.amount, balance: p.balance,
+    status: p.status, received: p.status === "verified" ? Number(p.received) || 0 : 0, reference: p.reference || "" };
+}
+function cliq_() { var p = readSettings_().payment || PAYMENT_DEFAULTS_; return { alias: String(p.cliqAlias || ""), name: String(p.cliqName || "") }; }
+function payEvent_(o, row, event, by, extra) {
+  var now = nowStr_(), h = { at: now, event: event, by: by };
+  Object.keys(extra || {}).forEach(function (k) { if (extra[k]) h[k] = extra[k]; });
+  o.payment.history = (o.payment.history || []).concat([h]);
+  return (row.log ? row.log + "\n" : "") + now + " payment " + event + (extra && extra.reference ? " ref " + extra.reference : "") + (extra && extra.note ? " – " + extra.note : "") + " (" + by + ")";
+}
+/* public: the customer (with the order's private view key) sends the CliQ transfer reference */
+function apiPayRef_(b) {
+  throttle_("p", 20);
+  var ref = str_(b.ref, 40), key = str_(b.k, 64), reference = String(b.reference == null ? "" : b.reference).trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9 \-_\/.#:]{2,39}$/.test(reference)) return { ok: false, error: "REF" };
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var row = getOrderRow_(ref);
+    if (!row || !key || String(row.viewKey) !== key) return { ok: false, error: "NOT_FOUND" };
+    var o = JSON.parse(row.json);
+    if (!o.payment || !o.payment.required) return { ok: false, error: "NO_PAYMENT" };
+    if (row.status === "cancelled") return { ok: false, error: "CLOSED" };
+    if (o.payment.status === "verified") return { ok: true, status: row.status, payment: publicPayment_(o.payment) };   // already verified: nothing changes
+    o.payment.status = "reported"; o.payment.reference = reference; o.payment.reportedAt = nowStr_();
+    var log = payEvent_(o, row, "reported", "customer", { reference: reference });
+    var status = ["awaiting_payment", "payment_issue", "payment_review", "new"].indexOf(row.status) >= 0 ? "payment_review" : row.status;
+    o.status = status;
+    writeRecord_("Orders", { ref: o.ref, status: status, json: JSON.stringify(o), payStatus: "reported", payRef: reference, log: log });
+    return { ok: true, status: status, payment: publicPayment_(o.payment) };
+  } finally { try { SpreadsheetApp.flush(); } catch (e) { } lock.releaseLock(); }
+}
+/* dashboard: the owner has checked the bank account (verified) or needs to follow up with the customer (issue) */
+function adminPayment_(ref, action, note) {
+  var row = getOrderRow_(ref); if (!row) throw new Error("Order not found");
+  var o = JSON.parse(row.json);
+  if (!o.payment || !o.payment.required) throw new Error("This order does not need an advance payment");
+  if (o.payment.status === "verified") throw new Error("The advance payment of this order is already verified");
+  note = str_(note, 200);
+  var upd = { ref: o.ref };
+  if (action === "verify") {
+    o.payment.status = "verified"; o.payment.received = o.payment.amount; o.payment.verifiedAt = nowStr_();
+    upd.status = "deposit_verified"; upd.payStatus = "verified"; upd.pdfId = "";                 // the next invoice PDF shows the payment received
+  } else {
+    o.payment.status = "issue"; upd.status = "payment_issue"; upd.payStatus = "issue";
+  }
+  upd.log = payEvent_(o, row, o.payment.status, "owner", { note: note });
+  o.status = upd.status; upd.json = JSON.stringify(o);
+  writeRecord_("Orders", upd);
+  return { ok: true, status: upd.status, payment: o.payment };
 }
 
 /* ------------------------------------------------------------------ */
@@ -429,7 +553,8 @@ var OWNER_AR = {
   head: "الجليلة · طلب جديد عبر الموقع", no: "رقم الطلب / الفاتورة", date: "تاريخ الطلب", name: "اسم العميل", phone: "رقم الهاتف",
   wa: "واتساب", area: "المنطقة", hood: "الحي", addr: "العنوان", when: "موعد التوصيل المفضّل", items: "الأصناف المطلوبة",
   item: "الصنف", qty: "الكمية", unit: "وحدة الشراء", gift: "هدية رمضان المختارة", notes: "ملاحظات العميل",
-  lang: "لغة الطلب", waBtn: "مراسلة العميل عبر واتساب", dash: "إدارة الطلب والفاتورة من لوحة التحكم:"
+  lang: "لغة الطلب", waBtn: "مراسلة العميل عبر واتساب", dash: "إدارة الطلب والفاتورة من لوحة التحكم:",
+  pay: "دفعة مقدّمة عبر CliQ", payNote: "هذا الطلب بانتظار الدفعة المقدّمة. لا تؤكّد الطلب قبل التحقق من وصول الدفعة في حسابك، ثم سجّل التحقق من لوحة التحكم."
 };
 function ownerData_(o) {
   var ui = readUI_(), s = readSettings_(), c = o.customer;
@@ -449,6 +574,7 @@ function ownerEmailText_(o) {
     .concat([A.area + ": " + d.area, A.hood + ": " + c.neighborhood, A.addr + ": " + c.address, A.when + ": " + L + d.when, "", A.items + ":"])
     .concat(d.lines.map(function (l) { return "• " + l.name + (l.size ? " (" + l.size + ")" : "") + " — " + A.qty + ": " + L + l.qty + " " + l.unit; }))
     .concat(d.weight ? ["", d.weight] : []).concat(d.gift ? ["", A.gift + ": " + d.gift] : []).concat(c.notes ? ["", A.notes + ": " + c.notes] : [])
+    .concat(o.payment && o.payment.required ? ["", A.pay + ": " + A.payNote] : [])
     .concat(["", A.lang + ": " + d.langName, A.dash + " " + prop_("SITE_URL").replace(/\/$/, "") + "/admin.html"]).join("\n");
 }
 function sendWhatsApp_(order) {
@@ -458,7 +584,8 @@ function sendWhatsApp_(order) {
   var msg = ["🛎 " + A.head + " " + L + d.no, c.name + " · " + L + c.phone + (c.whatsapp ? " · " + A.wa + " " + L + c.whatsapp : ""),
     d.area + " – " + c.neighborhood, c.address, A.when + ": " + L + d.when, ""]
     .concat(d.lines.map(function (l) { return "• " + L + l.qty + " " + l.unit + " – " + l.name + (l.size ? " (" + l.size + ")" : ""); }))
-    .concat(d.gift ? ["", A.gift + ": " + d.gift] : []).concat(c.notes ? ["", A.notes + ": " + c.notes] : []).join("\n");
+    .concat(d.gift ? ["", A.gift + ": " + d.gift] : []).concat(c.notes ? ["", A.notes + ": " + c.notes] : [])
+    .concat(order.payment && order.payment.required ? ["", "💳 " + A.pay + ": " + A.payNote] : []).join("\n");
   try {
     var r = UrlFetchApp.fetch("https://api.callmebot.com/whatsapp.php?phone=" + encodeURIComponent(phone) + "&apikey=" + encodeURIComponent(key) +
       "&text=" + encodeURIComponent(msg.slice(0, 1500)), { muteHttpExceptions: true });
@@ -487,6 +614,7 @@ function ownerEmailHtml_(o) {
     row(A.area, esc_(d.area)) + row(A.hood, auto(c.neighborhood)) + row(A.addr, auto(c.address)) + row(A.when, "<b>" + ltr(d.when) + "</b>") + "</table>" +
     "<div style='margin-top:20px;color:" + gold + ";font-size:14px'>" + esc_(A.items) + "</div>" +
     "<table style='border-collapse:collapse;width:100%;margin-top:6px;font-size:15px'><tr style='background:#F4EDE2'><th style='padding:8px 10px;text-align:right'>" + esc_(A.item) + "</th><th style='padding:8px 10px'>" + esc_(A.qty) + "</th><th style='padding:8px 10px'>" + esc_(A.unit) + "</th></tr>" + lines + "</table>" +
+    (o.payment && o.payment.required ? box(A.pay, "<b>" + esc_(A.payNote) + "</b>") : "") +
     (d.weight ? box("", esc_(d.weight)) : "") + (d.gift ? box(A.gift, "<b>" + esc_(d.gift) + "</b>") : "") +
     (c.notes ? box(A.notes, "<div dir='auto' style='white-space:pre-wrap;text-align:start'>" + esc_(c.notes) + "</div>") : "") +
     "<p style='margin-top:22px'><a style='background:#A57F56;color:#141412;padding:10px 16px;text-decoration:none' href='https://wa.me/" + waNum + "'>" + esc_(A.waBtn) + "</a></p>" +
@@ -515,7 +643,7 @@ function invoicePdf_(o, lang) {
   para(t("inv.title").toUpperCase(), 22, ink, serif, DocumentApp.HorizontalAlignment.CENTER, false, 10);
 
   var meta = (o.invoiceNo && o.invoiceNo !== o.ref ? [[t("inv.no"), LRM + o.invoiceNo], [t("done.ref"), LRM + o.ref]] : [[t("inv.no"), LRM + o.ref]])
-    .concat([[t("inv.date"), LRM + o.createdAt], [t("inv.status"), t("status.new") + " – " + t("inv.pending")]]);
+    .concat([[t("inv.date"), LRM + o.createdAt], [t("inv.status"), o.payment && o.payment.required ? t("status." + (o.status || "awaiting_payment")) : t("status.new") + " – " + t("inv.pending")]]);
   var cust = [[t("inv.billTo"), X(c.name)], [t("f.phone"), LRM + c.phone]].concat(c.whatsapp ? [[t("contact.whatsapp"), LRM + c.whatsapp]] : [])
     .concat([[t("f.area"), tr_(c.areaName, lang) + " – " + X(c.neighborhood)], [t("f.address"), X(c.address)], [t("inv.preferred"), LRM + c.date + (c.time ? " · " + c.time : "")]]);
   kvTable_(body, meta.concat(cust), rtl, sans, muted, ink);
@@ -547,6 +675,12 @@ function invoicePdf_(o, lang) {
   if (q.delivery.free) tots.push(["", q.delivery.reason === "promo" ? t("delivery.promo").replace(/\s*\uD83C\uDF81/g, "") /* no emoji in the PDF font */
     : q.delivery.reason === "code" ? t("order.freeByCode") : t("order.freeEarned", { area: tr_(c.areaName, lang), amount: q.delivery.freeOver })]);
   tots.push([t("inv.totalDue"), M(q.total)]);
+  var pay = o.payment;
+  if (pay && pay.required) {                          // the advance is shown as RECEIVED only after the owner verified it
+    tots.push([t("pay.advance", { pct: pay.pct }), M(pay.amount)]);
+    if (pay.status === "verified") tots.push([t("pay.received"), M(pay.received)]);
+    tots.push([t("pay.balance"), M(pay.balance)]);
+  }
   body.appendParagraph("").setSpacingAfter(2);
   kvTable_(body, tots, rtl, sans, muted, ink, true);
   if (o.gift) { para(t("inv.gift"), 9, gold, sans, null, false, 2).setSpacingBefore(10); para(tr_(o.gift.title, lang) + " — " + tr_(o.gift.text, lang), 10, ink, serif); }
@@ -638,16 +772,22 @@ function apiAdmin_(b) {
       writeRecord_("Discounts", pick_(r, "Discounts")); return { ok: true };
     case "deleteDiscount": deleteRecord_("Discounts", b.code); return { ok: true };
     case "saveSetting":
-      if (["languages", "ordering", "delivery", "gift", "business", "currency", "defaultLang"].indexOf(b.key) < 0) throw new Error("Unknown setting");
+      if (["languages", "ordering", "delivery", "gift", "business", "currency", "defaultLang", "payment"].indexOf(b.key) < 0) throw new Error("Unknown setting");
+      if (b.key === "payment") b.value = paymentSetting_(b.value);
       writeSetting_(b.key, b.value); return { ok: true };
     case "saveUI": saveUI_(b.key, b.values || {}); bump_(); return { ok: true };
     case "addLanguage": addLanguage_(b.code, b.name, b.dir); bump_(); return { ok: true };
     case "setStatus":
       if (STATUSES.indexOf(b.status) < 0) throw new Error("Unknown status");
       var row = getOrderRow_(b.ref); if (!row) throw new Error("Order not found");
+      var pj = {}; try { pj = JSON.parse(row.json).payment || {}; } catch (e) { }
+      if (pj.required && pj.status !== "verified" && (NEEDS_DEPOSIT_.indexOf(b.status) >= 0 || b.status === "deposit_verified"))
+        throw new Error("Verify the advance payment before confirming this order (use 'Mark advance as verified').");
       writeRecord_("Orders", { ref: b.ref, status: b.status, log: (row.log ? row.log + "\n" : "") + nowStr_() + " " + b.status });
       return { ok: true };
     case "invoicePdf": return invoiceForAdmin_(b.ref, b.lang);
+    case "verifyPayment": return adminPayment_(b.ref, "verify", b.note);
+    case "paymentIssue": return adminPayment_(b.ref, "issue", b.note);
     case "resend": var o = getOrderRow_(b.ref); if (!o) throw new Error("Order not found"); return { ok: true, result: notify_(JSON.parse(o.json)) };
     case "uploadImage": return { ok: true, url: storePhoto_(b.target || "photo", b.mime, b.w || b.data, b.t || b.data) };
     case "setImage": return setImage_(b);
@@ -670,7 +810,7 @@ function recentOrders_(limit) {
   return readTable_("Orders", limit).reverse().map(function (o) {
     var j = {}; try { j = JSON.parse(o.json); } catch (e) { }
     return { ref: o.ref, invoiceNo: o.invoiceNo, createdAt: o.createdAt, status: o.status, lang: o.lang, customer: j.customer, quote: j.quote, gift: j.gift,
-      viewKey: o.viewKey, emailStatus: o.emailStatus, whatsappStatus: o.whatsappStatus, log: o.log, hasPdf: !!o.pdfId };
+      viewKey: o.viewKey, emailStatus: o.emailStatus, whatsappStatus: o.whatsappStatus, log: o.log, hasPdf: !!o.pdfId, payment: j.payment || { required: false } };
   });
 }
 function invoiceForAdmin_(ref, lang) {

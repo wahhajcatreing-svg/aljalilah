@@ -86,3 +86,6 @@ nav.cats .tools .go svg{width:15px;height:15px;flex:none}
 /* advance orders notice under the hero heading */
 .hero .adv{font-family:var(--serif);font-style:italic;font-size:clamp(15px,3.9vw,18px);line-height:1.5;color:var(--gold2);max-width:min(80vw,440px);margin:12px auto 0;animation:fade 1.2s .7s ease both}
 @media (max-width:600px){.hero{padding-bottom:230px}}   /* room for the two rows of buttons under the notice on phones */
+/* ---- premium polish (2026-12) ---- */
+.hero .adv{position:relative;padding:12px 18px 0;border-top:1px solid rgba(165,127,86,.45)}
+.hero .adv::before{content:"";position:absolute;top:-4px;left:50%;width:7px;height:7px;margin-left:-3.5px;transform:rotate(45deg);background:var(--gold);box-shadow:0 0 0 3px var(--ink,#141412)}

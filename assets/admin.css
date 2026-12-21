@@ -78,3 +78,19 @@ table.tb tr.off td{opacity:.55}
 .pvar{margin-top:6px;border-top:1px dashed rgba(165,127,86,.35);padding-top:6px}
 .pvar summary{cursor:pointer;font-size:13px;color:var(--muted)}
 .pvar .pc .pic{aspect-ratio:16/8}
+/* advance payment (CliQ) + opening promotion */
+.payA{border:1px solid var(--gold);border-inline-start:4px solid var(--gold);background:#fffaf2;padding:12px 14px;margin-bottom:14px}
+.payA.reported{border-color:#b8860b;background:#fff6df}
+.payA.verified{border-color:#2f6b3a;background:#f1f7ef}
+.payA.issue{border-color:#9b2c1a;background:#fbefec}
+.payA h3{font-family:var(--serif);font-weight:500;font-size:20px;margin:0 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.payA code.ref{font-size:15px;background:#fff;border:1px solid var(--line);padding:2px 8px;letter-spacing:.05em}
+.paybanner{display:block;width:100%;text-align:start;cursor:pointer;background:#fff6df;border:1px solid #b8860b;font-size:15px}
+.pill.awaiting_payment{background:#f4e6c8;color:#6b4c12}.pill.payment_review{background:#ffe7a8;color:#5a4100}
+.pill.deposit_verified{background:#dcefd9;color:#24502c}.pill.payment_issue{background:#f6d6cf;color:#7d2414}
+.promoA{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin-bottom:12px;border:1px dashed var(--gold);background:#faf6ef}
+.promoA.on{border:1px solid #2f6b3a;background:#eef5ec}
+.promoA .pk{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
+.promoA.on b{color:#24502c}
+.modal .f2.promoF{background:#faf6ef;border:1px dashed var(--gold);padding:10px 12px}
+.modal .f2.promoF label{color:var(--ink)}

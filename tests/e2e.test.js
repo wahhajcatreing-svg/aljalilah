@@ -103,7 +103,7 @@ const api = (body) => fetch(BASE + "/api", { method: "POST", body: JSON.stringif
   ok(await inv.locator(".lang-btn").count() === 0 && (await inv.locator(".sheet h1").innerText()) === "Invoice", "English order → English invoice, no language switch");
   const invUrl = inv.url(); await inv.goto(invUrl.replace(/lang=[a-z]+/, "lang=ar")); await inv.waitForSelector(".sheet");
   ok((await inv.locator(".sheet h1").innerText()) === "Invoice", "?lang=ar cannot change the invoice language of an English order");
-  ok(await inv.evaluate(() => { const s = document.querySelector(".st"); return s.getBoundingClientRect().height < 50 && !!s.querySelector("span"); }), "status box: two tidy lines, no broken wrap");
+  ok(await inv.evaluate(() => { const s = document.querySelector(".st"); return s.getBoundingClientRect().height < 50 && (!!s.querySelector("span") || s.classList.contains("pay")); }), "status box: two tidy lines, no broken wrap (JOD 275 → awaiting advance payment)");
   await inv.close();
   // Arabic order → Arabic invoice; Turkish order → English invoice
   const mk = lang => page.evaluate(async lang => { const r = await AJ.post({ action: "order", token: "lang-" + lang + "-" + Date.now(), lang, items: [{ id: "hummus--500-gr", qty: 3 }, { id: "mansaf-imported--3-kg", qty: 8 }], gift: "kunafa", customer: { name: "Lang Test", phone: "0791111111", area: "amman", neighborhood: "Abdoun", address: "Street 9", date: "2099-01-01", time: "18:00", notes: "Call on arrival." } }); return r; }, lang);

@@ -3,7 +3,7 @@
   "private": true,
   "description": "Al Jalilah – Ramadan menu, online ordering and owner dashboard",
   "scripts": {
-    "test": "node tests/pricing.test.js && node tests/backend.test.js && node tests/e2e.test.js && node tests/admin.e2e.test.js && node tests/photos.e2e.test.js && node tests/notice.test.js && node tests/notice.e2e.test.js && node tests/promo.test.js && node tests/promo.e2e.test.js",
+    "test": "node tests/pricing.test.js && node tests/backend.test.js && node tests/e2e.test.js && node tests/admin.e2e.test.js && node tests/photos.e2e.test.js && node tests/notice.test.js && node tests/notice.e2e.test.js && node tests/promo.test.js && node tests/promo.e2e.test.js && node tests/deposit.test.js && node tests/deposit.e2e.test.js",
     "serve": "node tests/server.js 8080",
     "pdf": "node tools/build-pdf.js"
   }

@@ -232,11 +232,17 @@ const settings = {
         text: T("A complimentary 3 KG Kunafa Tray.", "صينية كنافة مجانية وزن 3 كغ.", "Ücretsiz 3 kg tepsi künefe.", "Una bandeja de kunafa de 3 kg de cortesía.", "Un plateau de kunafa de 3 kg offert.", "Безплатна тава кюнефе от 3 кг.", "Поднос кунафы 3 кг в подарок.", "Таця кунафи 3 кг у подарунок.") }
     ]
   },
+  /* advance payment: orders whose final total is strictly above depositOver JOD pay depositPct % via CliQ */
+  payment: { enabled: true, depositOver: 50, depositPct: 50, cliqAlias: "WCATERING", cliqName: "WAHHAJ ABURAYYAN" },
   business: {
     name: "Al Jalilah", tagline: "Arabian Hospitality",
     phone: "+962 7 9773 5820", whatsapp: "+962 7 9773 5820", instagram: "@Aljalilahjo",
     website: "www.wcateringjo.com", email: "Lara@wcateringjo.com"
   }
 };
+
+/* advance payment (CliQ), payment statuses and the dashboard's payment labels – kept in pay-texts.json */
+const PAY = require("./pay-texts.json");
+Object.keys(PAY).forEach(k => { ui[k] = T(...PAY[k]); });
 
 module.exports = { ui, settings };

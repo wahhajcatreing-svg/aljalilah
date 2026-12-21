@@ -58,6 +58,9 @@ ok(g.get({ action: "catalog" }).items.some(i => i.id === "kunafa-tray--3-kg" && 
 ok(g.post({ action: "quote", items: [{ id: "kunafa-tray--3-kg", qty: 2 }] }).subtotal === 36, "new product orderable");
 ok(g.post({ action: "admin", op: "saveDiscount", token: T, record: { code: "RAMADAN10", type: "percent", value: 10, active: false } }).ok, "deactivate");
 ok(g.post({ action: "quote", items: [{ id: "pickles--500-gr", qty: 1 }], code: "RAMADAN10" }).discountError === "INVALID", "deactivated code rejected");
+ok(o.status === "awaiting_payment" && o.payment.required && o.payment.amount === 142, "JOD 284 order waits for the 50% advance (JOD 142)");
+ok(/Verify the advance payment/.test(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).message), "cannot confirm before the advance is verified");
+ok(g.post({ action: "admin", op: "verifyPayment", token: T, ref: o.ref }).status === "deposit_verified", "owner verifies the advance");
 ok(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).ok, "status");
 const d = g.post({ action: "admin", op: "data", token: T }); ok(d.orders[0].status && d.orders.find(x => x.ref === o.ref).status === "confirmed" && d.discounts.length === 1, "orders in dashboard");
 const pdf = g.post({ action: "admin", op: "invoicePdf", token: T, ref: o.ref }); ok(pdf.ok && pdf.base64.length > 100 && pdf.filename === "AlJalilah-Invoice-" + o.ref + "-AR.pdf", "invoice pdf (Arabic order → Arabic invoice): " + pdf.filename);

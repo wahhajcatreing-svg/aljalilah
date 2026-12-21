@@ -157,8 +157,26 @@ var Pricing = (function () {
     return {
       ok: errors.length === 0, errors: errors, lines: lines,
       subtotal: jod(sub), discount: disc, discountError: discErr, afterDiscount: jod(after),
-      delivery: del, total: jod(after + delF), gift: gift, currency: s.currency || "JOD"
+      delivery: del, total: jod(after + delF), gift: gift, currency: s.currency || "JOD",
+      deposit: deposit(s, after + delF)
     };
+  }
+
+  /* Advance payment: when the FINAL payable total (after discounts, with the delivery charge)
+     is strictly above settings.payment.depositOver (JOD 50), pct % of that total (50 %) is paid
+     in advance; the rest is the remaining balance. Exactly JOD 50 or less: no advance payment.
+     A delivery fee still to be confirmed by phone is not part of the total, so not of the deposit.
+     Fils only (1 JOD = 1000 fils): an odd number of fils rounds the advance half up by 1 fil. */
+  function deposit(s, totalFils) {
+    var p = (s && s.payment) || {};
+    var on = p.enabled === undefined || p.enabled === "" ? true : bool(p.enabled);
+    var over = p.depositOver === undefined || p.depositOver === null || p.depositOver === "" ? 50 : Number(p.depositOver);
+    var pct = p.depositPct === undefined || p.depositPct === null || p.depositPct === "" ? 50 : Number(p.depositPct);
+    if (!(over >= 0)) over = 50;
+    if (!(pct > 0 && pct <= 100)) pct = 50;
+    var req = on && totalFils > fils(over);
+    var amt = req ? Math.round(totalFils * pct / 100) : 0;
+    return { required: req, over: over, pct: pct, total: jod(totalFils), amount: jod(amt), balance: jod(totalFils - amt), method: req ? "cliq" : null };
   }
 
   /* Advance notice and delivery hours. All times are Jordan wall-clock times ("YYYY-MM-DD" +
@@ -222,6 +240,6 @@ var Pricing = (function () {
     return r;
   }
 
-  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError, notice: notice, noticeRule: noticeRule };
+  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError, notice: notice, noticeRule: noticeRule, deposit: deposit };
 })();
 if (typeof module !== "undefined") module.exports = Pricing;

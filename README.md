@@ -125,6 +125,11 @@ The menu PDFs are rebuilt automatically within about an hour of a change. You ca
   - protection against double submission
   - a bot trap and rate limits
 - Every order is clearly **not accepted until you confirm it**.
+- **Advance payment (CliQ)**: when the final total (after discounts, with delivery; a free promotional delivery counts as 0) is **strictly above JOD 50**, the customer pays a **50 % advance** by CliQ – Bank Transfer (alias `WCATERING`, beneficiary `WAHHAJ ABURAYYAN`). JOD 50 exactly pays nothing in advance and keeps the normal flow. Threshold, percentage, alias and name are in dashboard → Settings → Advance payment (CliQ). Orders outside Amman: the advance is on the known total; the delivery fee confirmed by phone is not included.
+  - After sending the order the customer sees the CliQ details (copy button for the alias), transfers in their own banking app, and enters the transfer reference ("I have completed the transfer"). This only reports the payment; **nothing is verified automatically** and no email is sent for it.
+  - Statuses: *Awaiting advance payment* → *Advance payment – pending verification* (reference sent) → *Advance payment received* (you checked your bank and clicked **Mark advance as verified**) or *Payment needs follow-up*. **Confirmed / Preparing / Out for delivery / Completed are locked until you verify the advance.** Every step is kept in the payment history.
+  - Invoices show the total, the advance required, the advance received (only after your verification) and the remaining balance. No receipt upload: the only upload channel stores public files, so receipts are never uploaded.
+- **Opening promotion (free delivery)**: dashboard → Settings → the "Opening promotion" strip under the delivery areas, one button per area (Turn ON / Turn OFF). OFF by default. The saved fee and the JOD 300 rule stay saved; past orders are never recalculated.
 
 ## Limits to know
 

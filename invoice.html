@@ -7,10 +7,12 @@
 <meta name="robots" content="noindex">
 <title>Invoice – Al Jalilah</title>
 <link rel="icon" type="image/png" href="assets/al-jalilah-logo-gold.png">
-<link rel="stylesheet" href="assets/fonts.css">
-<link rel="stylesheet" href="assets/site.css">
-<script src="config.js"></script>
-<script src="assets/core.js"></script>
+<link rel="stylesheet" href="assets/fonts.css?v=2026122102">
+<link rel="stylesheet" href="assets/site.css?v=2026122102">
+<script src="config.js?v=2026122102"></script>
+<script src="assets/core.js?v=2026122102"></script>
+<script src="assets/pay.js?v=2026122102"></script>
+<link rel="stylesheet" href="assets/pay.css?v=2026122102">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#e9e3d8;font-family:var(--sans);color:var(--brown);font-size:13px}
@@ -31,6 +33,8 @@ html:lang(ar) .hd .bn{letter-spacing:0}
 .hd .ti td:first-child{color:var(--muted)}
 .st{display:inline-block;margin-top:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--gold);padding:5px 9px;color:var(--brown);text-align:start;line-height:1.5}
 .st span{display:block;white-space:nowrap;font-size:10px;letter-spacing:.08em;color:var(--muted)}
+@media(max-width:600px){.hd{gap:12px}.hd img{width:104px}.hd .bn{font-size:14px}.st{letter-spacing:.05em;font-size:10.5px;padding:5px 8px}}
+.st.pay{border-color:#b88a3e;background:#fbf5ea}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:16px 0}
 @media(max-width:600px){.two{grid-template-columns:1fr}}
 .box .k{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
@@ -45,6 +49,11 @@ table.it .num{text-align:end;white-space:nowrap}
 .tt{margin-inline-start:auto;width:min(100%,330px);margin-top:12px;border-collapse:collapse}
 .tt td{padding:5px 6px;vertical-align:top}
 .tt .sub{display:block;font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:2px}
+.tt tr.pa td{color:var(--ink);font-size:12.5px}
+.tt tr.pa:first-of-type td{padding-top:10px}
+.tt tr.pa.rec td{color:#2f6b3a}
+.paymeta{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:flex-end;font-size:11.5px;color:var(--muted);margin-top:6px}
+#paypanel{margin-top:18px}
 .tt .was{color:var(--muted);font-weight:400;margin-inline-end:4px}
 .tt td:last-child{text-align:end;white-space:nowrap}
 .tt .g td{border-top:1px solid var(--gold);font-size:17px;font-weight:500;padding-top:9px}
@@ -56,7 +65,7 @@ table.it .num{text-align:end;white-space:nowrap}
 html:lang(ar) .ft .ty{font-style:normal}
 .msg{text-align:center;padding:80px 20px;font-family:var(--serif);font-size:22px}
 @page{size:A4;margin:0}
-@media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none;width:210mm;min-height:297mm}}
+@media print{body{background:#fff}.bar{display:none}.noprint{display:none!important}.sheet{margin:0;box-shadow:none;width:210mm;min-height:297mm}}
 </style>
 </head>
 <body>
@@ -75,7 +84,8 @@ html:lang(ar) .ft .ty{font-style:normal}
     const one = !o.invoiceNo || o.invoiceNo === o.ref;                // new orders: one number (YYMMDDNN)
     const X = v => `<bdi>${E(v)}</bdi>`;
     const delTxt = d.free ? ui("order.free") : d.tbc ? ui("order.tbc") : `JOD ${Number(d.fee).toFixed(3)}`;
-    const promo = d.free && d.reason === "promo" && d.regular != null;   // opening promotion: regular fee crossed out, JOD 0 charged
+    const promo = d.free && d.reason === "promo" && d.regular != null;
+    const pay = o.payment && o.payment.required ? o.payment : null;          // advance payment (CliQ); "received" only after the owner verified it   // opening promotion: regular fee crossed out, JOD 0 charged
     const status = ui("status." + (o.status || "new"));
     document.getElementById("doc").innerHTML = `<div class="sheet">
       <div class="hd"><div><img src="assets/al-jalilah-logo-gold.png" alt="Al Jalilah"><div class="bn">AL JALILAH – ARABIAN HOSPITALITY</div></div>
@@ -83,7 +93,7 @@ html:lang(ar) .ft .ty{font-style:normal}
           <tr><td>${E(ui("inv.no"))}</td><td><bdi>${E(one ? o.ref : o.invoiceNo)}</bdi></td></tr>
           ${one ? "" : `<tr><td>${E(ui("done.ref"))}</td><td><bdi>${E(o.ref)}</bdi></td></tr>`}
           <tr><td>${E(ui("inv.date"))}</td><td><bdi>${E(o.createdAt)}</bdi></td></tr></table>
-          <div class="st">${E(ui("inv.status"))}: ${E(status)}${o.status === "new" || o.status === "review" ? `<span>${E(ui("inv.pending"))}</span>` : ""}</div></div></div>
+          <div class="st ${pay && pay.status !== "verified" ? "pay" : ""}">${E(ui("inv.status"))}: ${E(status)}${(o.status === "new" || o.status === "review") ? `<span>${E(ui("inv.pending"))}</span>` : ""}</div></div></div>
       <div class="two"><div class="box"><div class="k">${E(ui("inv.billTo"))}</div><div><b>${X(c.name)}</b></div><div><bdi>${E(c.phone)}</bdi></div>${c.whatsapp ? `<div>WhatsApp: <bdi>${E(c.whatsapp)}</bdi></div>` : ""}</div>
         <div class="box"><div class="k">${E(ui("inv.deliverTo"))}</div><div>${E(A.tr(c.areaName) || c.area)} – ${X(c.neighborhood)}</div><div>${X(c.address)}</div>
           <div>${E(ui("inv.preferred"))}: <bdi>${E(c.date)}${c.time ? " " + E(c.time) : ""}</bdi></div></div></div>
@@ -93,7 +103,12 @@ html:lang(ar) .ft .ty{font-style:normal}
       <table class="tt"><tr><td>${E(ui("order.subtotal"))}</td><td>${M(q.subtotal)}</td></tr>
         ${q.discount && q.discount.amount > 0 ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>−${M(q.discount.amount)}</td></tr><tr><td>${E(ui("order.afterDiscount"))}</td><td>${M(q.afterDiscount)}</td></tr>` : (q.discount ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>${E(ui("order.freeByCode"))}</td></tr>` : "")}
         <tr><td>${E(ui("order.delivery"))}${promo ? `<span class="sub">${E(ui("delivery.promo"))}</span>` : ""}${d.free && d.reason === "threshold" ? `<span class="sub">${E(ui("order.freeEarned", { area: A.tr(c.areaName) || c.area, amount: A.num(d.freeOver) })).replace(/JOD (\d)/g, "JOD\u00A0$1").replace(/(\d) د\.أ/g, "$1\u00A0د.أ")}</span>` : ""}</td><td><bdi>${promo ? `<s class="was">JOD ${Number(d.regular).toFixed(3)}</s> ` : ""}${E(promo ? delTxt.toLocaleUpperCase(A.lang()) : delTxt)}</bdi></td></tr>
-        <tr class="g"><td>${E(ui("inv.totalDue"))}</td><td>${M(q.total)}</td></tr></table>
+        <tr class="g"><td>${E(ui("inv.totalDue"))}</td><td>${M(q.total)}</td></tr>
+        ${pay ? `<tr class="pa"><td>${E(ui("pay.advance", { pct: A.num(pay.pct) }))}</td><td>${M(pay.amount)}</td></tr>
+          ${pay.status === "verified" ? `<tr class="pa rec"><td>${E(ui("pay.received"))}</td><td>${M(pay.received)}</td></tr>` : ""}
+          <tr class="pa"><td>${E(ui("pay.balance"))}</td><td>${M(pay.balance)}</td></tr>` : ""}</table>
+      ${pay ? `<div class="paymeta"><span>${E(ui("pay.method"))}: ${E(ui("pay.cliq"))}</span>${pay.reference ? `<span>${E(ui("pay.yourRef"))}: <bdi dir="ltr">${E(pay.reference)}</bdi></span>` : ""}</div>
+        <div id="paypanel" class="noprint"></div>` : ""}
       ${o.gift ? `<div class="gift"><b>${E(ui("inv.gift"))}</b>${E(A.tr(o.gift.title))} – ${E(A.tr(o.gift.text))}</div>` : ""}
       ${q.lines.some(l => l.weightRange) ? `<div class="wn">${E(ui("order.weightNote"))}</div>` : ""}
       ${c.notes ? `<div class="notes"><b>${E(ui("inv.notes"))}</b><div dir="auto" style="text-align:start">${E(c.notes).replace(/\n/g, "<br>")}</div></div>` : ""}
@@ -108,6 +123,10 @@ html:lang(ar) .ft .ty{font-style:normal}
   if (!data || !data.ok) { document.getElementById("doc").innerHTML = `<div class="msg">${E(A.t("inv.notFound"))}</div>`; return; }
   A.setLang(data.order.invoiceLang || (data.order.lang === "ar" ? "ar" : "en"), true);   // Arabic orders → Arabic, all others → English
   render();
+  const pay = data.order.payment;
+  if (pay && pay.required && pay.status !== "verified" && data.order.status !== "cancelled" && window.AJPay)
+    AJPay.mount(document.getElementById("paypanel"), { ref: data.order.ref, k: p.get("k"), payment: pay, cliq: data.cliq || {}, tbc: !!data.order.quote.delivery.tbc,
+      t: ui, money: n => `JOD ${Number(n || 0).toFixed(3)}`, onChange: (np, st) => { data.order.payment = np; if (st) data.order.status = st; const keep = document.getElementById("paypanel"); render(); const slot = document.getElementById("paypanel"); if (slot && keep) slot.replaceWith(keep); } });
 })();
 </script>
 </body>
