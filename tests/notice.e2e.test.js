@@ -80,6 +80,48 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: 3 h 15 min ahead accepted`);
     await ctx.close();
   }
+  /* ---------- the rule follows the selected delivery date ---------- */
+  const RAM = "During Ramadan, orders must be placed at least 3 hours before the requested delivery time.";
+  const NORM = "Please place your order at least 24 hours before your requested delivery time.";
+  for (const [name, prof] of PROFILES) {
+    let { ctx, page } = await checkout(prof, "en", "2027-02-07T20:00:00+03:00");         // evening before Ramadan
+    ok(await page.getAttribute("#f-date", "min") === "2027-02-08", `${name}: on 7 Feb 20:00 the calendar starts at the first day of Ramadan`);
+    ok(await page.locator("#dnotice").innerText() === RAM, `${name}: before a date is chosen, the rule of the earliest bookable date is shown`);
+    await fill(page, "2027-02-08", "18:00");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0 && await page.locator("#dnotice").innerText() === RAM, `${name}: case 1 – first iftar (8 Feb 18:00) ordered 7 Feb 20:00 is accepted (3 h rule)`);
+    await fill(page, "2027-02-12", "");
+    ok(await page.locator("#dnotice").innerText() === RAM, `${name}: notice follows the chosen date even before a time is picked`);
+    await ctx.close();
+    ({ ctx, page } = await checkout(prof, "en", "2027-03-09T20:00:00+03:00"));            // last day of Ramadan
+    ok(await page.getAttribute("#f-date", "min") === "2027-03-09", `${name}: on the last Ramadan day at 20:00 the same day is still bookable`);
+    await fill(page, "2027-03-09", "22:00");
+    ok(await page.locator("#dnotice").innerText() === RAM && (await page.locator('.fld[data-f="time"] .em').innerText()).includes("23:00"), `${name}: last day of Ramadan – 2 h ahead refused, earliest 23:00`);
+    await fill(page, "2027-03-09", "23:00");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: last day of Ramadan – 3 h ahead accepted`);
+    await fill(page, "2027-03-10", "10:00");
+    ok(await page.locator("#dnotice").innerText() === NORM, `${name}: choosing a date after Ramadan switches the notice to 24 hours`);
+    const em = await page.locator('.fld[data-f="time"] .em').innerText();
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 1 && em.includes("20:00") && em.includes("March 10"), `${name}: case 2 – 10 Mar 10:00 ordered 9 Mar 20:00 is refused, earliest 10 Mar 20:00: ${em}`);
+    await fill(page, "2027-03-10", "20:00");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: case 2 – 24 h ahead accepted`);
+    await ctx.close();
+    ({ ctx, page } = await checkout(prof, "en", "2027-03-09T21:00:00+03:00"));
+    ok(await page.getAttribute("#f-date", "min") === "2027-03-10" && await page.locator("#dnotice").innerText() === NORM, `${name}: after 21:00 on the last Ramadan day the calendar starts the next day with the 24 h rule`);
+    await ctx.close();
+  }
+  serverAt("2027-03-09T20:00:00+03:00");
+  {
+    const { ctx, page } = await checkout(PROFILES[0][1], "en", "2027-03-09T17:00:00+03:00");   // phone clock 3 h behind
+    await page.fill("#f-name", "Notice Test"); await page.fill("#f-phone", "0791234567"); await page.fill("#f-neighborhood", "Abdoun");
+    await page.fill("#f-address", "Street 5, Building 7"); await fill(page, "2027-03-10", "18:00");
+    const before = g.ctx.readTable_("Orders").length;
+    await page.click("#send"); await page.waitForSelector(".ferr", { timeout: 15000 });
+    const fe = await page.locator(".ferr").innerText();
+    ok(fe.includes("24 hours") && fe.includes("20:00") && g.ctx.readTable_("Orders").length === before, "server applies the 24 h rule to a post-Ramadan delivery (Jordan clock), nothing saved: " + fe);
+    ok(await page.getAttribute("#f-date", "min") === "2027-03-09", "calendar corrected from the server's answer");
+    await ctx.close();
+  }
+  g.ctx.Date = RealDate;
   for (const l of ["ar", "tr", "es", "fr", "bg", "ru", "uk"]) {
     const { ctx, page } = await checkout(PROFILES[2][1], l, "2027-02-10T15:00:00+03:00");
     const t = await page.locator("#dnotice").innerText();

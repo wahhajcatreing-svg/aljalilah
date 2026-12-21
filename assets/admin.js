@@ -389,7 +389,7 @@
           <label>Ramadan ends <input class="in2" id="re" type="date" value="${E(o.ramadanEnd || "")}"></label>
           <label>Notice before Ramadan (hours) <input class="in2" id="nh" type="number" min="0" max="720" value="${E(o.noticeHours != null && o.noticeHours !== "" ? o.noticeHours : 24)}" style="width:80px"></label>
           <label>Notice during Ramadan (hours) <input class="in2" id="rnh" type="number" min="0" max="720" value="${E(o.ramadanNoticeHours != null && o.ramadanNoticeHours !== "" ? o.ramadanNoticeHours : 3)}" style="width:80px"></label></div>
-        <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies from the start date to the end date, both included; at all other times the normal notice applies. Saved with the Save button above.</p></div>
+        <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies to deliveries dated from the start date to the end date, both included; all other delivery dates need the normal notice. Saved with the Save button above.</p></div>
       <div class="card2"><h2>Delivery areas &amp; fees <span class="sp"></span><button class="bt l" id="addA">+ Area</button></h2>
         <div class="scrollx"><table class="tb"><tr><th>Area</th><th>Fee (JOD)</th><th>Free above (JOD)</th><th>Active</th><th></th></tr>
         ${del.areas.map((a, i) => `<tr><td><b>${E(en(a.name))}</b><div class="muted">${E(a.id)}</div></td><td>${a.fee == null || a.fee === "" ? `<i class="muted">confirmed by phone</i>` : E(a.fee)}</td>

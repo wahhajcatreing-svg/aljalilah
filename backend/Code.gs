@@ -267,10 +267,10 @@ function apiOrder_(b) {
   if (errs.length) return { ok: false, error: "FIELDS", fields: errs };
   var settings = readSettings_();
   if (settings.ordering && settings.ordering.open === false) return { ok: false, error: "CLOSED" };
-  /* minimum advance notice (24 h, or 3 h during Ramadan) – Jordan time, 15 min grace for slow connections */
+  /* minimum advance notice by the requested delivery date (24 h, or 3 h for a date in Ramadan) – Jordan time, 15 min grace */
   var nt = Pricing.notice(settings, date, time, nowStr_(), 15);
   if (!nt.ok && !CacheService.getScriptCache().get("tok:" + token)) return nt.field === "notice"
-    ? { ok: false, error: "NOTICE", hours: nt.hours, ramadan: nt.ramadan, earliest: nt.earliest }
+    ? { ok: false, error: "NOTICE", hours: nt.hours, ramadan: nt.ramadan, earliest: nt.earliest, first: nt.first }
     : { ok: false, error: "FIELDS", fields: [nt.field] };
 
   var lock = LockService.getScriptLock();

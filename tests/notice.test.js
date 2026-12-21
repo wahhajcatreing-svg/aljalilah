@@ -18,10 +18,27 @@ r = P.notice(R, "2027-02-10", "18:00", "2027-02-10 15:00");
 ok(r.ok && r.ramadan && r.hours === 3, "during Ramadan: exactly 3 h ahead is accepted");
 ok(!P.notice(R, "2027-02-10", "17:59", "2027-02-10 15:00").ok, "during Ramadan: 2 h 59 min ahead is refused");
 ok(P.notice(R, "2027-02-08", "03:00", "2027-02-08 00:00").ramadan, "first day of Ramadan (from 00:00) uses the Ramadan rule");
-ok(P.notice(R, "2027-03-10", "02:00", "2027-03-09 23:00").ok, "last day of Ramadan still uses the Ramadan rule");
+ok(P.notice(R, "2027-03-09", "23:30", "2027-03-09 20:00").ok && P.notice(R, "2027-03-09", "23:30", "2027-03-09 20:00").ramadan, "delivery on the last day of Ramadan uses the 3 h rule");
 r = P.notice(R, "2027-03-11", "09:00", "2027-03-10 10:00");
 ok(!r.ramadan && r.hours === 24 && !r.ok, "the day after Ramadan ends the 24 h rule applies again");
-ok(!P.notice(R, "2027-02-08", "12:00", "2027-02-07 23:00").ramadan, "the evening before Ramadan still uses the 24 h rule");
+ok(!P.notice(R, "2027-02-07", "23:30", "2027-02-07 20:00").ok && !P.notice(R, "2027-02-07", "23:30", "2027-02-07 20:00").ramadan, "delivery on the day before Ramadan uses the 24 h rule");
+
+/* rule follows the REQUESTED DELIVERY DATE, not the day the order is placed */
+r = P.notice(R, "2027-02-08", "18:00", "2027-02-07 20:00");
+ok(r.ok && r.ramadan && r.hours === 3, "case 1: ordered before Ramadan (7 Feb 20:00) for the first iftar (8 Feb 18:00) → 3 h rule, accepted");
+ok(!P.notice(R, "2027-02-08", "01:00", "2027-02-07 23:00").ok && P.notice(R, "2027-02-08", "02:00", "2027-02-07 23:00").ok, "first day of Ramadan: exactly 3 h boundary across midnight");
+r = P.notice(R, "2027-03-10", "10:00", "2027-03-09 20:00");
+ok(!r.ok && !r.ramadan && r.hours === 24 && r.earliest === "2027-03-10 20:00", "case 2: ordered during Ramadan (9 Mar 20:00) for after Ramadan (10 Mar 10:00) → 24 h rule, refused, earliest 10 Mar 20:00");
+ok(P.notice(R, "2027-03-10", "20:00", "2027-03-09 20:00").ok, "case 2: exactly 24 h ahead accepted");
+r = P.notice(R, "2027-03-09", "22:00", "2027-03-09 20:00");
+ok(!r.ok && r.ramadan && r.earliest === "2027-03-09 23:00", "last day of Ramadan: 2 h ahead refused, earliest 23:00 the same day");
+r = P.notice(R, "2027-03-09", "23:30", "2027-03-09 21:00");
+ok(!r.ok && r.earliest === "2027-03-10 21:00", "last day of Ramadan after 21:00: nothing left that day, earliest is 10 Mar 21:00 (24 h rule)");
+ok(P.notice(R, "", "", "2027-02-07 20:00").earliestDate === "2027-02-08" && P.notice(R, "", "", "2027-02-07 20:00").first === "2027-02-08 00:00", "calendar: on 7 Feb 20:00 the first Ramadan day is the earliest date");
+ok(P.notice(R, "", "", "2027-02-07 15:00").earliestDate === "2027-02-08", "calendar: on 7 Feb 15:00 (24 h for 7 Feb impossible) earliest date is 8 Feb");
+ok(P.notice(R, "", "", "2027-03-09 20:00").earliestDate === "2027-03-09" && P.notice(R, "", "", "2027-03-09 21:00").earliestDate === "2027-03-10", "calendar: last Ramadan day bookable until 20:55, then the next day");
+ok(P.notice(R, "", "", "2026-12-21 17:00").earliestDate === "2026-12-22" && P.notice(R, "", "", "2027-02-20 22:30").earliestDate === "2027-02-21", "calendar: earliest date before and during Ramadan");
+ok(P.notice(R, "", "", "2027-02-07 20:00").ramadan && !P.notice(R, "", "", "2027-03-09 21:00").ramadan, "before a date is chosen the rule of the earliest bookable date is shown");
 ok(!P.notice({ ordering: {} }, "2027-02-10", "18:00", "2027-02-10 15:00").ok && P.notice({}, "x", "y", "2027-02-10 15:00").hours === 24, "no Ramadan dates configured → 24 h rule");
 ok(P.notice({ ordering: { ramadanStart: "2027-02-08" } }, "2027-02-10", "18:00", "2027-02-10 15:00").hours === 24, "only one Ramadan date → 24 h rule");
 ok(P.notice({ ordering: { noticeHours: 48, ramadanNoticeHours: 5, ramadanStart: "2027-02-08", ramadanEnd: "2027-03-09" } }, "2027-02-10", "20:00", "2027-02-10 15:00").hours === 5
@@ -80,6 +97,20 @@ r = order("2027-02-10", "18:00");
 ok(r.ok, "during Ramadan: same-day order 3 h ahead accepted");
 at("2027-03-10T10:00:00+03:00");
 ok(order("2027-03-10", "18:00").error === "NOTICE", "after Ramadan ends the 24 h rule is enforced again");
+
+/* the backend follows the requested delivery date */
+at("2027-02-07T20:00:00+03:00");
+r = order("2027-02-08", "18:00");
+ok(r.ok, "backend case 1: ordered 7 Feb 20:00 for the first iftar 8 Feb 18:00 → accepted (3 h rule)");
+at("2027-03-09T20:00:00+03:00");
+r = order("2027-03-10", "10:00");
+ok(r.error === "NOTICE" && r.ramadan === false && r.hours === 24 && r.earliest === "2027-03-10 20:00" && r.first === "2027-03-09 23:00", "backend case 2: ordered 9 Mar 20:00 for 10 Mar 10:00 → refused (24 h rule), earliest 10 Mar 20:00");
+ok(order("2027-03-09", "23:00").ok, "backend: last day of Ramadan, 3 h ahead accepted");
+ok(order("2027-03-10", "20:00").ok, "backend: day after Ramadan, 24 h ahead accepted");
+at("2027-02-07T23:30:00+03:00");
+ok(order("2027-02-08", "02:10").error === "NOTICE" && order("2027-02-08", "02:30").ok, "backend: first day of Ramadan, 3 h boundary across midnight (Jordan time, 15 min grace)");
+at("2027-02-07T20:30:00Z");                                                      // = 7 Feb 23:30 in Amman
+ok(order("2027-02-08", "02:10").error === "NOTICE", "backend uses Jordan time for the Ramadan date boundary (UTC still 7 Feb 20:30)");
 
 /* duplicate submission of an accepted order is not re-checked */
 at("2026-12-21T17:00:00+03:00");

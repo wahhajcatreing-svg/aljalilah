@@ -334,10 +334,10 @@
       } else { gw.dataset.on = ""; gw.innerHTML = `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`; if (giftChoice) { giftChoice = ""; SS.del("aj.gift"); } }
     }
   }
-  /* ---------------- advance notice (24 h, or 3 h during Ramadan) ---------------- */
+  /* ---------------- advance notice: follows the requested delivery date (24 h, or 3 h for a date in Ramadan) ---------------- */
   const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
   const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours) });
-  const noticeText = () => noticeFor(rule());
+  const noticeText = () => noticeFor(rule(form.date));
   function whenText(s) {          // "YYYY-MM-DD HH:mm" (Jordan time) → localised date and time
     const [d, h] = String(s).split(" "), [y, m, dd] = d.split("-").map(Number), [hh, mi] = h.split(":").map(Number);
     try { return new Intl.DateTimeFormat(A.lang() + "-u-nu-latn", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.UTC(y, m - 1, dd, hh, mi))); }
@@ -347,7 +347,7 @@
     noticeMsg = r ? t("err.notice", { earliest: whenText(r.earliest) }) : "";
     const em = document.querySelector('.fld[data-f="time"] .em'); if (em) em.textContent = noticeMsg || t("err.time");
   }
-  function paintNotice(r) { const n = $("#dnotice"); if (n) n.textContent = noticeFor(r || rule()); const d = $("#f-date"); if (d) d.min = (r || rule()).earliestDate; }
+  function paintNotice(r) { r = r || rule(form.date, form.time); const n = $("#dnotice"); if (n) n.textContent = noticeFor(r); const d = $("#f-date"); if (d && r.earliestDate) d.min = r.earliestDate; }
   /* tell the customer straight away when the chosen date and time are too soon */
   function liveNotice() {
     paintNotice();
@@ -412,7 +412,7 @@
     else if (err === "PROMO") { promoMsg = { bad: true, text: promoText(r.promoError, r.discountMin) }; code = ""; SS.del("aj.code"); sq = null; paintSummary(); setFormErr(promoMsg.text); }
     else if (err === "CHANGED" || err === "ITEMS") { A.LS.del("aj.cat"); await A.loadCatalog(); A.pruneCart(); setFormErr(err === "CHANGED" ? t("checkout.changed") : errText(r.quote).join(" ") || t("checkout.changed")); paintSummary(); }
     else if (err === "CLOSED") setFormErr(t("order.closed"));
-    else if (err === "NOTICE") { setNoticeMsg(r); markErrors(["time"]); setFormErr(`${noticeFor(r)} ${noticeMsg}`); paintNotice(Object.assign({ earliestDate: String(r.earliest).slice(0, 10) }, r)); }
+    else if (err === "NOTICE") { setNoticeMsg(r); markErrors(["time"]); setFormErr(`${noticeFor(r)} ${noticeMsg}`); paintNotice(Object.assign({ earliestDate: String(r.first || r.earliest).slice(0, 10) }, r)); }
     else setFormErr(t("checkout.failed"));
   }
 

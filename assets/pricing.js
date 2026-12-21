@@ -159,10 +159,11 @@ var Pricing = (function () {
   }
 
   /* Advance-notice rule for the requested delivery time. All times are Jordan wall-clock
-     times ("YYYY-MM-DD" + "HH:mm", Asia/Amman). The rule depends on whether Ramadan has
-     started: settings.ordering.ramadanStart … ramadanEnd (inclusive, set in the dashboard).
-     Outside Ramadan → noticeHours (default 24); during Ramadan → ramadanNoticeHours (default 3).
-     nowAmman: "YYYY-MM-DD HH:mm" in Jordan time. graceMin: extra minutes allowed (server only). */
+     times ("YYYY-MM-DD" + "HH:mm", Asia/Amman). The rule follows the REQUESTED DELIVERY DATE:
+     a delivery date from settings.ordering.ramadanStart to ramadanEnd (both included) needs
+     ramadanNoticeHours (default 3); any other delivery date needs noticeHours (default 24).
+     nowAmman: current Jordan time "YYYY-MM-DD HH:mm". graceMin: extra minutes allowed (server only). */
+  var DAY = 1440;
   function wall(d, t) {
     var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")), tm = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(t || ""));
     if (!dm || !tm || +tm[1] > 23 || +tm[2] > 59) return null;
@@ -175,16 +176,28 @@ var Pricing = (function () {
     return x.getUTCFullYear() + "-" + p(x.getUTCMonth() + 1) + "-" + p(x.getUTCDate()) + " " + p(x.getUTCHours()) + ":" + p(x.getUTCMinutes());
   }
   function hoursOr(v, d) { var n = Number(v); return v !== "" && v !== null && v !== undefined && isFinite(n) && n >= 0 && n <= 720 ? n : d; }
-  function noticeRule(settings, nowAmman) {
-    var o = (settings && settings.ordering) || {}, today = String(nowAmman || "").slice(0, 10), ymd = /^\d{4}-\d{2}-\d{2}$/;
-    var ramadan = ymd.test(o.ramadanStart || "") && ymd.test(o.ramadanEnd || "") && today >= o.ramadanStart && today <= o.ramadanEnd;
+  /* rule for one delivery date */
+  function noticeRule(settings, date) {
+    var o = (settings && settings.ordering) || {}, ymd = /^\d{4}-\d{2}-\d{2}$/, d = String(date || "").slice(0, 10);
+    var ramadan = ymd.test(d) && ymd.test(o.ramadanStart || "") && ymd.test(o.ramadanEnd || "") && d >= o.ramadanStart && d <= o.ramadanEnd;
     return { ramadan: ramadan, hours: ramadan ? hoursOr(o.ramadanNoticeHours, 3) : hoursOr(o.noticeHours, 24) };
   }
+  /* earliest acceptable delivery time on or after the start of day `fromMin`, rounded up to 5 minutes */
+  function earliestFrom(settings, now, fromMin) {
+    for (var day = Math.floor(fromMin / DAY) * DAY, i = 0; i < 40; i++, day += DAY) {
+      var h = noticeRule(settings, wallStr(day).slice(0, 10)).hours;
+      var t = Math.ceil(Math.max(day, now + h * 60) / 5) * 5;
+      if (t < day + DAY) return t;
+    }
+    return Math.ceil((now + hoursOr(((settings && settings.ordering) || {}).noticeHours, 24) * 60) / 5) * 5;
+  }
   function notice(settings, date, time, nowAmman, graceMin) {
-    var r = noticeRule(settings, nowAmman), now = wall(String(nowAmman).slice(0, 10), String(nowAmman).slice(11, 16));
-    var first = Math.ceil((now + r.hours * 60) / 5) * 5;                  // earliest accepted, rounded up to 5 minutes
-    r.earliest = wallStr(first); r.earliestDate = r.earliest.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || wall(date, "00:00") === null) { r.ok = false; r.field = "date"; return r; }
+    var now = wall(String(nowAmman).slice(0, 10), String(nowAmman).slice(11, 16));
+    var first = earliestFrom(settings, now, now), validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) && wall(date, "00:00") !== null;
+    var r = noticeRule(settings, validDate ? date : wallStr(first));
+    r.first = wallStr(first); r.earliestDate = r.first.slice(0, 10);
+    r.earliest = validDate ? wallStr(earliestFrom(settings, now, Math.max(wall(date, "00:00"), now))) : r.first;
+    if (!validDate) { r.ok = false; r.field = "date"; return r; }
     var want = wall(date, time);
     if (want === null) { r.ok = false; r.field = "time"; return r; }
     r.ok = want >= now + r.hours * 60 - (graceMin || 0);
