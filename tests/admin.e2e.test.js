@@ -29,15 +29,14 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); 
 
   // status change
   await page.locator(".ord2").first().locator("> summary").click();
-  ok(await page.locator(`[data-status="${ord.ref}"] option[value="confirmed"]`).isDisabled(), "order above JOD 50: 'Confirmed' locked until the advance is verified");
-  await page.locator(`[data-verify="${ord.ref}"]`).click(); await page.waitForTimeout(500);
-  ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "deposit_verified", "advance marked as verified by the owner");
-  await page.locator(".ord2").first().locator("> summary").click();
-  await page.locator(`[data-status="${ord.ref}"]`).selectOption("confirmed"); await page.waitForTimeout(400);
-  ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "confirmed", "status changed to Confirmed (saved in the Sheet)");
-  // invoice PDF download
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.locator(`[data-pdf="${ord.ref}"]`).click()]);
-  ok(dl.suggestedFilename() === "AlJalilah-Invoice-" + ord.ref + "-EN.pdf", "invoice PDF downloads (one language): " + dl.suggestedFilename());
+  ok(await page.locator(`[data-status="${ord.ref}"] option[value="confirmed"]`).isDisabled(), "'Approved' cannot be picked in the status list – it needs the approval action");
+  await page.locator(`[data-approve="${ord.ref}"]`).click(); await page.waitForTimeout(600);
+  ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "confirmed" && g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).approval === "approved", "order approved by the owner (status Approved, saved in the Sheet)");
+  await page.locator(`[data-status="${ord.ref}"]`).selectOption("preparing"); await page.waitForTimeout(400);
+  ok(g.ctx.readTable_("Orders").find(o => o.ref === ord.ref).status === "preparing", "status changed to Preparing (saved in the Sheet)");
+  // PDF download
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.locator(`[data-pdf="${ord.ref}"][data-kind="provisional"]`).click()]);
+  ok(dl.suggestedFilename() === "AlJalilah-Provisional-" + ord.ref + "-EN.pdf", "provisional PDF downloads (one language): " + dl.suggestedFilename());
 
   // price change
   await page.click('[data-tab="menu"]');

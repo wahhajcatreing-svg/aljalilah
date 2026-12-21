@@ -233,7 +233,7 @@
       else if (d.free && d.reason === "code") h += `<div class="hint2 ok">${E(t("order.freeByCode"))}</div>`;
       else if (d.free) h += `<div class="hint2 ok">${E(t("order.freeEarned", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver) }))}</div>`;
       else if (d.freeOver != null) h += `<div class="hint2">${E(t("order.freeHint", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver), left: A.num(Math.max(d.left, 0.001)) }))}</div>`;
-      if (q.deposit && q.deposit.required && !opts.noPay) h += `<div class="hint2 payhint">${E(t("pay.policy", { over: A.num(q.deposit.over), pct: A.num(q.deposit.pct) }))}</div>`;
+      if (q.deposit && q.deposit.required && !opts.noPay) h += `<div class="hint2 payhint">${E(t("pay.policy2", { over: A.num(q.deposit.over), pct: A.num(q.deposit.pct) }))}</div>`;
       const g = S.gift;
       if (g && g.enabled && !opts.noGift) h += q.gift.eligible ? `<div class="hint2 ok">${E(t("gift.eligible"))}</div>`
         : `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`;
@@ -340,17 +340,18 @@
       } else { gw.dataset.on = ""; gw.innerHTML = `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`; if (giftChoice) { giftChoice = ""; SS.del("aj.gift"); } }
     }
   }
-  /* advance payment: orders above the threshold (final total) pay pct % via CliQ after sending the order */
+  /* suggested advance: orders above the threshold (final total) – shown as a reference; the customer can pay any amount
+     after sending the order, and only the company records what it has actually received */
   function paintPayBox(q) {
     const b = $("#paybox"); if (!b) return;
     const d = q.deposit;
     if (!d || !d.required) { b.innerHTML = ""; return; }
     b.innerHTML = `<section class="paysec"><div class="pk">${E(t("pay.title"))}</div>
-      <p class="paypol">${E(t("pay.policy", { over: A.num(d.over), pct: A.num(d.pct) }))}</p>
-      ${AJPay.amountsHtml(Object.assign({ status: "awaiting" }, d), t, A.money)}
+      <p class="paypol">${E(t("pay.policy2", { over: A.num(d.over), pct: A.num(d.pct) }))}</p>
+      ${AJPay.amountsHtml(d, t, A.money)}
       <div class="paymeth sel"><span>${E(t("pay.method"))}</span><b>${E(t("pay.cliq"))}</b></div>
       ${q.delivery.tbc ? `<p class="paynote">${E(t("pay.tbcNote"))}</p>` : ""}
-      <p class="paynote">${E(t("pay.afterOrder"))}</p></section>`;
+      <p class="paynote">${E(t("pay.after2"))}</p></section>`;
   }
   /* ---------------- advance notice: follows the requested delivery date (24 h, or 3 h for a date in Ramadan) ---------------- */
   const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
@@ -476,17 +477,16 @@
     const inv = `invoice.html?ref=${encodeURIComponent(d.ref)}&k=${encodeURIComponent(d.viewKey)}&lang=${A.lang()}`;
     const wa = [t("done.waIntro", { ref: d.ref })].concat(d.lines, [t("order.total") + ": " + A.money(d.total)]).join("\n");
     const pay = d.payment && d.payment.required ? d.payment : null;
-    $("#main").innerHTML = `<div class="done ${pay ? "await" : ""}">${JR.crescent()}<h1>${E(t(pay ? "done.awaitTitle" : "done.title"))}</h1>
+    $("#main").innerHTML = `<div class="done ${pay ? "await" : ""}">${JR.crescent()}<h1>${E(t("done.title"))}</h1>
       <div class="ref"><span>${E(t("done.ref"))}</span><b><bdi>${E(d.ref)}</bdi></b></div>
-      <p>${E(pay ? t("done.awaitNext", { pct: A.num(pay.pct) }) : t("done.next"))}</p>
+      <p>${E(t("done.review"))}</p>
       ${pay ? `<div id="paypanel"></div>` : ""}
-      <div class="acts"><a class="go2" href="${E(inv)}" target="_blank" rel="noopener">${E(t("done.invoice"))}</a>
+      <div class="acts"><a class="go2" href="${E(inv)}" target="_blank" rel="noopener">${E(t("doc.viewProv"))}</a>
         <a class="go2 alt" href="${E(A.waLink(wa))}" target="_blank" rel="noopener">${E(t("done.whatsapp"))}</a>
         <button type="button" class="go2 alt" id="newOrder">${E(t("done.new"))}</button></div></div>`;
     if (pay) {
       const pc = C().settings.payment || {};
-      AJPay.mount($("#paypanel"), { ref: d.ref, k: d.viewKey, payment: pay, tbc: d.tbc, t, money: A.money, cliq: { alias: pc.cliqAlias || "", name: pc.cliqName || "" },
-        onChange: p => { d.payment = p; SS.set("aj.done", d); } });
+      AJPay.mount($("#paypanel"), { ref: d.ref, payment: pay, tbc: d.tbc, t, money: A.money, cliq: { alias: pc.cliqAlias || "", name: pc.cliqName || "" } });
     }
     $("#newOrder").onclick = () => { SS.del("aj.done"); view = "shop"; history.replaceState(null, "", location.pathname); draw(); scrollTo(0, 0); };
   }

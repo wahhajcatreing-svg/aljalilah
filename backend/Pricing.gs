@@ -180,6 +180,29 @@ var Pricing = (function () {
     return { required: req, over: over, pct: pct, total: jod(totalFils), amount: jod(amt), balance: jod(totalFils - amt), method: req ? "cliq" : null };
   }
 
+  /* Payment ledger. The company records each amount it has actually received (kind "payment");
+     a wrong entry is never deleted – it is cancelled by a "reversal" entry that points to it.
+     Total received = payments − reversals; remaining = order total − received (never below 0);
+     anything above the order total is an excess (credit / refund due), never extra revenue.
+     Status follows the figures only: awaiting (nothing received), partial, paid (exactly the total), overpaid.
+     The suggested advance (deposit) plays no part here: a customer may pay less, the same or more. */
+  var PAY_METHODS = ["cliq", "cash", "bank", "card", "other"];
+  function ledger(total, entries) {
+    var tF = fils(total || 0), rec = 0, rows = [], reversedBy = {};
+    (entries || []).forEach(function (e) { if (e && e.kind === "reversal" && e.reverses) reversedBy[e.reverses] = e.id; });
+    (entries || []).forEach(function (e) {
+      if (!e) return;
+      var a = fils(e.amount || 0);
+      if (e.kind === "reversal") rec -= a; else rec += a;
+      var r = {}; Object.keys(e).forEach(function (k) { r[k] = e[k]; });
+      r.kind = e.kind === "reversal" ? "reversal" : "payment";
+      if (r.kind === "payment" && reversedBy[e.id]) { r.reversed = true; r.reversedBy = reversedBy[e.id]; }
+      rows.push(r);
+    });
+    var status = rec > tF ? "overpaid" : (rec === tF && tF > 0) ? "paid" : rec <= 0 ? "awaiting" : "partial";
+    return { total: jod(tF), received: jod(rec), remaining: jod(Math.max(0, tF - rec)), excess: jod(Math.max(0, rec - tF)), status: status, rows: rows };
+  }
+
   /* Advance notice and delivery hours. All times are Jordan wall-clock times ("YYYY-MM-DD" +
      "HH:mm", Asia/Amman). Each delivery belongs to a SERVICE DAY:
        outside Ramadan  12:00 → 24:00 (midnight)                 notice: noticeHours (default 24)
@@ -241,5 +264,5 @@ var Pricing = (function () {
     return r;
   }
 
-  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError, notice: notice, noticeRule: noticeRule, deposit: deposit };
+  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError, notice: notice, noticeRule: noticeRule, deposit: deposit, ledger: ledger, PAY_METHODS: PAY_METHODS };
 })();

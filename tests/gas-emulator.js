@@ -21,7 +21,7 @@ function createGAS(opts = {}) {
     set(r, c, v) { while (this.data.length < r) this.data.push([]); const row = this.data[r - 1]; while (row.length < c) row.push(""); row[c - 1] = v; }
     getLastRow() { for (let i = this.data.length; i > 0; i--) if (this.data[i - 1].some(v => v !== "" && v !== undefined)) return i; return 0; }
     getLastColumn() { return this.data.reduce((m, r) => { let k = 0; r.forEach((v, i) => { if (v !== "" && v !== undefined) k = i + 1; }); return Math.max(m, k); }, 0); }
-    getMaxRows() { return Math.max(1000, this.data.length); } getMaxColumns() { return Math.max(26, this.getLastColumn()); }
+    getMaxRows() { return Math.max(1000, this.data.length); } getMaxColumns() { return Math.max(26, this.getLastColumn()); } insertColumnsAfter() { return this; }
     getDataRange() { return new Range(this, 1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
     getRange(r, c, nr, nc) { if (typeof r === "string") return new Range(this, 1, 1, 1, 1); return new Range(this, r, c, nr || 1, nc || 1); }
     appendRow(v) { const r = this.getLastRow() + 1; v.forEach((x, j) => this.set(r, j + 1, x)); }

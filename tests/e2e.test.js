@@ -100,14 +100,14 @@ const api = (body) => fetch(BASE + "/api", { method: "POST", body: JSON.stringif
   const it = await inv.locator(".sheet").innerText();
   ok(it.includes(ref) && !it.includes("INV-") && it.includes("E2E Customer") && it.includes("RAMADAN10") && it.includes("275.000") && it.includes("Kunafa"), "customer invoice shows ref, items, code, total, gift");
   ok(!it.includes("owner@private.test"), "invoice never shows the private owner email");
-  ok(await inv.locator(".lang-btn").count() === 0 && (await inv.locator(".sheet h1").innerText()) === "Invoice", "English order → English invoice, no language switch");
+  ok(await inv.locator(".lang-btn").count() === 0 && (await inv.locator(".sheet h1").innerText()) === "Provisional Order Summary", "English order → English provisional order summary, no language switch");
   const invUrl = inv.url(); await inv.goto(invUrl.replace(/lang=[a-z]+/, "lang=ar")); await inv.waitForSelector(".sheet");
-  ok((await inv.locator(".sheet h1").innerText()) === "Invoice", "?lang=ar cannot change the invoice language of an English order");
-  ok(await inv.evaluate(() => { const s = document.querySelector(".st"); return s.getBoundingClientRect().height < 50 && (!!s.querySelector("span") || s.classList.contains("pay")); }), "status box: two tidy lines, no broken wrap (JOD 275 → awaiting advance payment)");
+  ok((await inv.locator(".sheet h1").innerText()) === "Provisional Order Summary", "?lang=ar cannot change the invoice language of an English order");
+  ok(await inv.evaluate(() => { const s = document.querySelector(".st"); return s.getBoundingClientRect().height < 50 && (!!s.querySelector("span") || s.classList.contains("pay")); }), "status box: tidy, no broken wrap (provisional)");
   await inv.close();
   // Arabic order → Arabic invoice; Turkish order → English invoice
   const mk = lang => page.evaluate(async lang => { const r = await AJ.post({ action: "order", token: "lang-" + lang + "-" + Date.now(), lang, items: [{ id: "hummus--500-gr", qty: 3 }, { id: "mansaf-imported--3-kg", qty: 8 }], gift: "kunafa", customer: { name: "Lang Test", phone: "0791111111", area: "amman", neighborhood: "Abdoun", address: "Street 9", date: "2099-01-01", time: "18:00", notes: "Call on arrival." } }); return r; }, lang);
-  for (const [lang, h1, dir] of [["ar", "فاتورة", "rtl"], ["tr", "Invoice", "ltr"]]) {
+  for (const [lang, h1, dir] of [["ar", "ملخص طلب مبدئي", "rtl"], ["tr", "Provisional Order Summary", "ltr"]]) {
     const r = await mk(lang); const p3 = await ctx.newPage(); await p3.goto(BASE + `/invoice.html?ref=${r.ref}&k=${r.viewKey}&lang=${lang}`); await p3.waitForSelector(".sheet");
     const info = await p3.evaluate(() => ({ dir: document.documentElement.dir || "ltr", h1: document.querySelector(".sheet h1").innerText, txt: document.querySelector(".sheet").innerText,
       ig: [...document.querySelectorAll(".ft bdi")].map(x => x.dir + ":" + x.textContent).join("|"), over: document.documentElement.scrollWidth > innerWidth }));

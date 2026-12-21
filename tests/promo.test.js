@@ -75,7 +75,7 @@ const row1 = g.ctx.readTable_("Orders").find(r => r.ref === o1.ref);
 ok(row1.delivery === 0 && row1.total === o1.quote.subtotal, "Orders sheet row: delivery 0, total without delivery");
 const inv1 = g.get({ action: "invoice", ref: o1.ref, k: o1.viewKey });
 ok(inv1.ok && inv1.order.quote.delivery.fee === 0 && inv1.order.quote.delivery.reason === "promo" && inv1.order.quote.total === o1.quote.subtotal, "customer invoice data: delivery 0 with the promotion reason");
-const pdfName = r => Object.values(g.files).find(f => f.name.startsWith("AlJalilah-Invoice-" + r + "-")).blob.bytes.toString("utf8");
+const pdfName = r => Object.values(g.files).find(f => f.name.startsWith("AlJalilah-Provisional-" + r + "-")).blob.bytes.toString("utf8");
 const pdf1 = pdfName(o1.ref);
 ok(/Free/.test(pdf1) && pdf1.includes("Complimentary Delivery – Our Opening Gift to You!") && !pdf1.includes("🎁") && !pdf1.includes("JOD 5.000"), "English invoice PDF: delivery Free, opening-gift line, no JOD 5 charge");
 const oa = order("ar"); const pdfA = pdfName(oa.ref);

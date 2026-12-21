@@ -4,11 +4,11 @@
 (function () {
   "use strict";
   const A = AJ, E = A.esc, $ = s => document.querySelector(s);
-  const ST = { new: "New", awaiting_payment: "Awaiting advance payment", payment_review: "Advance payment – to verify", deposit_verified: "Advance payment received", payment_issue: "Payment needs follow-up",
-    review: "Under Review", confirmed: "Confirmed", preparing: "Preparing", out: "Out for Delivery", completed: "Completed", cancelled: "Cancelled" };
-  const NEEDS_DEPOSIT = ["confirmed", "preparing", "out", "completed", "deposit_verified"];
+  /* ORDER status only – payment status and invoice approval are shown separately (see finBlock) */
+  const ST = { new: "New", review: "Under Review", confirmed: "Approved", preparing: "Preparing", out: "Out for Delivery", completed: "Completed", cancelled: "Cancelled" };
+  const NEEDS_APPROVAL = ["confirmed", "preparing", "out", "completed"];
   const UNITS = ["tray", "kg", "lamb", "shoulder", "leg", "pair", "chicken", "pot", "box", "meal", "tbc"];
-  let token = sessionStorage.getItem("aj.admin") || "", D = null, tab = location.hash.slice(1) || "orders", filter = { status: "", q: "" }, poll = null, seenNew = 0;
+  let token = sessionStorage.getItem("aj.admin") || "", D = null, tab = location.hash.slice(1) || "orders", filter = { status: "", pay: "", q: "" }, poll = null, seenNew = 0;
 
   const toast = m => { let el = $("#toastA"); el.textContent = m; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); };
   const langs = () => (D ? D.catalog.settings.languages : []).map(l => l.code);
@@ -17,7 +17,6 @@
   /* payment labels in the owner's language (Settings ▸ Online ordering ▸ Owner language), from the 8-language texts */
   const ownerLang = () => (D && D.catalog.settings.ordering && D.catalog.settings.ordering.ownerLang) || "en";
   const L = (k, vars) => { const m = (D && D.catalog.ui[k]) || {}; let s = m[ownerLang()] || m.en || k; Object.keys(vars || {}).forEach(v => s = s.split("{" + v + "}").join(vars[v])); return s; };
-  const stLabel = s => ["awaiting_payment", "payment_review", "deposit_verified", "payment_issue"].includes(s) && ownerLang() !== "en" ? L("status." + s) : (ST[s] || s);
 
   async function api(op, extra = {}, btn) {
     if (!A.API) throw new Error("The backend URL is not set in config.js yet.");
@@ -66,7 +65,7 @@
     tabs(); body();
   }
   function tabs() {
-    const nNew = D.orders.filter(o => o.status === "new" || o.status === "payment_review").length;
+    const nNew = D.orders.filter(o => o.status === "new").length;
     $("#tabs").innerHTML = [["orders", "Orders" + (nNew ? `<span class="b">${nNew}</span>` : "")], ["menu", "Menu & prices"], ["photos", "Photos"], ["discounts", "Promo codes"], ["texts", "Languages & texts"], ["settings", "Settings"]]
       .map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); tabs(); body(); } };
@@ -74,32 +73,53 @@
   function body() { (({ orders, menu, photos, discounts, texts, settings })[tab] || orders)(); }
 
   /* ---------------- orders ---------------- */
+  /* three separate things per order: ORDER status (select below), PAYMENT status (from the payment ledger only)
+     and INVOICE approval (provisional → company approved). They never change each other. */
+  const PS = ["awaiting", "partial", "paid", "overpaid"];
+  const appr = o => (o.approval && o.approval.status === "approved");
+  const fin = o => o.fin || { total: (o.quote || {}).total || 0, received: 0, remaining: (o.quote || {}).total || 0, excess: 0, status: "awaiting", rows: [] };
+  const psPill = s => `<span class="pill ps-${E(s)}" dir="auto">${E(L("ps." + s))}</span>`;
+  const apPill = o => `<span class="pill ap-${appr(o) ? "approved" : "provisional"}" dir="auto">${E(L(appr(o) ? "ap.approved" : "ap.provisional"))}</span>`;
+  const today = () => { const d = new Date(Date.now() + 3 * 3600e3); return d.toISOString().slice(0, 10); };      // Jordan date (UTC+3)
+  const newCid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2));
+  const ERR = { AMOUNT: "led.errAmount", METHOD: "led.errMethod", DATE: "led.errDate", REASON: "led.errReason", NOT_REVERSIBLE: "led.errNotRev",
+    ALREADY_APPROVED: "led.errApproved", CANCELLED: "led.errCancelled", NEED_APPROVAL: "led.needApproval" };
+  const forms = {};                                                       // ref → one-time id of the payment form (duplicate protection)
   function orders() {
     const q = filter.q.toLowerCase();
-    const list = D.orders.filter(o => (!filter.status || o.status === filter.status) && (!q || [o.ref, o.invoiceNo, o.customer && o.customer.name, o.customer && o.customer.phone].join(" ").toLowerCase().includes(q)));
-    const counts = {}; D.orders.forEach(o => counts[o.status] = (counts[o.status] || 0) + 1);
-    $("#body").innerHTML = `<div class="card2"><div class="row2"><select id="fs"><option value="">All statuses (${D.orders.length})</option>${Object.keys(ST).map(s => `<option value="${s}" ${filter.status === s ? "selected" : ""}>${E(stLabel(s))} (${counts[s] || 0})</option>`).join("")}</select>
+    const list = D.orders.filter(o => (!filter.status || (filter.status === "approval" ? !appr(o) && o.status !== "cancelled" : o.status === filter.status))
+      && (!filter.pay || fin(o).status === filter.pay)
+      && (!q || [o.ref, o.invoiceNo, o.customer && o.customer.name, o.customer && o.customer.phone].join(" ").toLowerCase().includes(q)));
+    const counts = {}, pc = {}; D.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; pc[fin(o).status] = (pc[fin(o).status] || 0) + 1; });
+    const toApprove = D.orders.filter(o => !appr(o) && o.status !== "cancelled").length;
+    $("#body").innerHTML = `<div class="card2"><div class="row2"><select id="fs"><option value="">All order statuses (${D.orders.length})</option>${Object.keys(ST).map(s => `<option value="${s}" ${filter.status === s ? "selected" : ""}>${E(ST[s])} (${counts[s] || 0})</option>`).join("")}
+        <option value="approval" ${filter.status === "approval" ? "selected" : ""}>${E(L("led.toApprove"))} (${toApprove})</option></select>
+      <select id="fp" dir="auto"><option value="">${E(L("led.allPay"))}</option>${PS.map(s => `<option value="${s}" ${filter.pay === s ? "selected" : ""}>${E(L("ps." + s))} (${pc[s] || 0})</option>`).join("")}</select>
       <input class="in2" id="fq" placeholder="Search reference, name or phone" value="${E(filter.q)}" style="flex:1;min-width:200px"><button class="bt l" id="rf">Refresh</button></div>
-      <p class="muted" style="margin-top:8px">New orders also arrive by email with the PDF invoice. This list refreshes every minute. The full record is in your Google Sheet (tab “Orders”).</p></div>
-      ${counts.payment_review ? `<button class="card2 paybanner" data-filter="payment_review" dir="auto">💳 ${E(L("adm.toVerify"))}: <b>${counts.payment_review}</b></button>` : ""}
+      <p class="muted" style="margin-top:8px">New orders also arrive by email. This list refreshes every minute. The full record is in your Google Sheet (tab “Orders”).</p></div>
+      ${toApprove && filter.status !== "approval" ? `<button class="card2 paybanner" data-filter="approval" dir="auto">${E(L("led.toApprove"))}: <b>${toApprove}</b></button>` : ""}
       ${list.length ? list.map(orderRow).join("") : `<div class="card2 muted">No orders yet.</div>`}`;
     $("#fs").onchange = e => { filter.status = e.target.value; orders(); };
+    $("#fp").onchange = e => { filter.pay = e.target.value; orders(); };
     $("#fq").oninput = e => { filter.q = e.target.value; clearTimeout(orders.t); orders.t = setTimeout(() => { orders(); const f = $("#fq"); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 300); };
     $("#rf").onclick = run(async e => { const r = await api("orders", {}, e.target); D.orders = r.orders; tabs(); orders(); });
     $("#body").onclick = run(orderClick);
+    $("#body").onsubmit = e => { e.preventDefault(); run(recordPayment)(e); };
     $("#body").onchange = run(async e => {
       const s = e.target.closest("[data-status]"); if (!s) return;
-      try { await api("setStatus", { ref: s.dataset.status, status: s.value }, s); } catch (err) { orders(); throw err; }   // refused (e.g. advance not verified): show the real status again
-      const o = D.orders.find(x => x.ref === s.dataset.status); o.status = s.value; toast(`${o.ref}: ${stLabel(s.value)}`); tabs();
+      try { await api("setStatus", { ref: s.dataset.status, status: s.value }, s); } catch (err) { orders(); throw err; }   // refused (e.g. not approved yet): show the real status again
+      const o = D.orders.find(x => x.ref === s.dataset.status); o.status = s.value; toast(`${o.ref}: ${ST[s.value]}`); tabs();
     });
   }
   function orderRow(o) {
-    const c = o.customer || {}, q = o.quote || { lines: [], delivery: {} }, d = q.delivery || {};
+    const c = o.customer || {}, q = o.quote || { lines: [], delivery: {} }, d = q.delivery || {}, f = fin(o);
     const wa = String(c.whatsapp || c.phone || "").replace(/[^\d]/g, "").replace(/^0/, "962");
-    return `<details class="ord2"><summary><div><b>${E(o.ref)}</b><div class="muted">${E(o.createdAt)}</div></div>
+    const open = openRefs.has(o.ref) ? "open" : "";
+    return `<details class="ord2" data-ref="${E(o.ref)}" ${open}><summary><div><b>${E(o.ref)}</b><div class="muted">${E(o.createdAt)}</div></div>
       <div><b>${E(c.name)}</b><div class="muted">${E(c.phone)} · ${E(en(c.areaName) || c.area)} – ${E(c.neighborhood)}</div></div>
-      <div><b>${money(q.total)}</b>${d.tbc ? `<div class="muted">+ delivery TBC</div>` : ""}</div><div><span class="pill ${E(o.status)}">${E(stLabel(o.status))}</span>${o.payment && o.payment.required ? `<div class="muted" style="margin-top:3px">${E(L("pay.advance", { pct: o.payment.pct }))}: ${money(o.payment.amount)}</div>` : ""}</div></summary>
-      <div class="bd2">${payBlock(o)}<div class="grid2">
+      <div><b>${money(q.total)}</b>${d.tbc ? `<div class="muted">+ delivery TBC</div>` : ""}<div style="margin-top:3px">${psPill(f.status)}</div></div>
+      <div><span class="pill ${E(o.status)}">${E(ST[o.status] || o.status)}</span><div style="margin-top:3px">${apPill(o)}</div></div></summary>
+      <div class="bd2">${finBlock(o)}<div class="grid2">
         <div class="kv">${o.invoiceNo && o.invoiceNo !== o.ref ? `<div><b>Invoice</b>${E(o.invoiceNo)}</div>` : ""}<div><b>Language</b>${E(o.lang)}</div><div><b>Delivery date</b>${E(c.date)} ${E(c.time || "")}</div>
           <div><b>Address</b>${E(c.address)}</div><div><b>WhatsApp</b>${E(c.whatsapp || "—")}</div>${c.notes ? `<div><b>Notes</b>${E(c.notes)}</div>` : ""}
           ${o.gift ? `<div><b>Gift</b>${E(en(o.gift.title))}</div>` : ""}</div>
@@ -108,42 +128,97 @@
           ${q.discount ? `<tr><td>Code ${E(q.discount.code)}</td><td style="text-align:end">−${money(q.discount.amount)}</td></tr>` : ""}
           <tr><td>Delivery</td><td style="text-align:end">${d.free ? (d.reason === "promo" ? "Free (opening promotion)" : "Free") : d.tbc ? "To be confirmed" : money(d.fee)}</td></tr>
           <tr><td><b>Total</b></td><td style="text-align:end"><b>${money(q.total)}</b></td></tr></table></div>
-        <div class="kv"><div><b>Status</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""} ${o.payment && o.payment.required && o.payment.status !== "verified" && NEEDS_DEPOSIT.includes(s) ? "disabled" : ""}>${E(stLabel(s))}</option>`).join("")}</select>
-          ${o.payment && o.payment.required && o.payment.status !== "verified" ? `<div class="muted" dir="auto" style="margin-top:4px">${E(L("adm.mustVerify"))}</div>` : ""}</div>
+        <div class="kv"><div><b dir="auto">${E(L("led.orderStatus"))}</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""} ${!appr(o) && NEEDS_APPROVAL.includes(s) && s !== o.status ? "disabled" : ""}>${E(ST[s])}</option>`).join("")}</select>
+          ${!appr(o) && o.status !== "cancelled" ? `<div class="muted" dir="auto" style="margin-top:4px">${E(L("led.needApproval"))}</div>` : ""}
+          ${o.rawStatus && o.rawStatus !== o.status ? `<div class="muted" style="margin-top:4px">Saved earlier as “${E(o.rawStatus)}” (advance-payment flow before the payment ledger)</div>` : ""}</div>
           <div><b>Email</b>${E(o.emailStatus || "—")}</div><div><b>WhatsApp alert</b>${E(o.whatsappStatus || "—")}</div>
-          <div class="row2" style="margin-top:8px"><button class="bt" data-pdf="${E(o.ref)}">Invoice PDF</button>
-            <a class="bt l" target="_blank" rel="noopener" href="invoice.html?ref=${encodeURIComponent(o.ref)}&k=${encodeURIComponent(o.viewKey || "")}">Customer invoice ↗</a>
-            ${wa ? `<a class="bt l" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent("Al Jalilah – " + o.ref)}">WhatsApp customer</a>` : ""}
+          <div class="row2" style="margin-top:8px">${wa ? `<a class="bt l" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent("Al Jalilah – " + o.ref)}">WhatsApp customer</a>` : ""}
             <button class="bt l" data-resend="${E(o.ref)}">Resend email</button></div>
           <details style="margin-top:8px"><summary class="muted">History</summary><pre style="white-space:pre-wrap;font-size:12px">${E(o.log || "")}</pre></details></div></div></div></details>`;
   }
-  /* advance payment (CliQ): amounts, the customer's reference, verification by the owner, history */
-  function payBlock(o) {
-    const p = o.payment; if (!p || !p.required) return "";
-    const st = { awaiting: "awaiting_payment", reported: "payment_review", verified: "deposit_verified", issue: "payment_issue" }[p.status] || "awaiting_payment";
-    const row = (k, v, b) => `<tr><td dir="auto">${E(k)}</td><td style="text-align:end">${b ? `<b>${v}</b>` : v}</td></tr>`;
-    const hist = (p.history || []).map(h => `${E(h.at)} · ${E(h.event)}${h.reference ? " · " + E(h.reference) : ""}${h.note ? " · " + E(h.note) : ""} (${E(h.by)})`).join("<br>");
-    return `<div class="payA ${E(p.status)}" dir="auto"><h3>💳 ${E(L("adm.payment"))} <span class="pill ${st}">${E(stLabel(st))}</span></h3>
-      <div class="grid2"><table class="tb">${row(L("pay.total"), money(p.total))}${row(L("pay.advance", { pct: p.pct }), money(p.amount), true)}
-        ${row(L("pay.received"), p.status === "verified" ? money(p.received) : "—")}${row(L("pay.balance"), money(p.balance))}</table>
-        <div class="kv"><div><b>${E(L("pay.method"))}</b>${E(L("pay.cliq"))}</div>
-          <div><b>${E(L("adm.ref"))}</b>${p.reference ? `<code class="ref">${E(p.reference)}</code>` : `<i class="muted">${E(L("adm.noRef"))}</i>`}</div>
-          ${p.status !== "verified" ? `<input class="in2" data-paynote="${E(o.ref)}" placeholder="${E(L("adm.note"))}" maxlength="200" style="width:100%;margin-top:6px">
-          <div class="row2" style="margin-top:8px"><button class="bt g" data-verify="${E(o.ref)}">✓ ${E(L("adm.verify"))}</button><button class="bt l" data-payissue="${E(o.ref)}">${E(L("adm.issue"))}</button></div>` : ""}
-          ${hist ? `<details style="margin-top:8px"><summary class="muted">${E(L("adm.history"))}</summary><div style="font-size:12px;line-height:1.6">${hist}</div></details>` : ""}</div></div></div>`;
+  /* the financial section: figures, approval, payment history, record a payment */
+  function finBlock(o) {
+    const f = fin(o), p = o.payment || {}, c = o.customer || {}, cancelled = o.status === "cancelled";
+    const link = (D.config && D.config.site ? D.config.site.replace(/\/$/, "") : location.href.replace(/admin\.html.*$/, "").replace(/\/$/, "")) + `/invoice.html?ref=${encodeURIComponent(o.ref)}&k=${encodeURIComponent(o.viewKey || "")}`;
+    const wa = String(c.whatsapp || c.phone || "").replace(/[^\d]/g, "").replace(/^0/, "962");
+    const cl = (o.lang === "ar" ? "ar" : "en"), waTxt = (((D.catalog.ui["led.waMsg"] || {})[o.lang] || (D.catalog.ui["led.waMsg"] || {})[cl] || "Al Jalilah – {ref}: {link}")).split("{ref}").join(o.ref).split("{link}").join(link);
+    const fig = (k, v, cls) => `<div class="fig ${cls || ""}"><span dir="auto">${E(k)}</span><b>${v}</b></div>`;
+    const cid = forms[o.ref] || (forms[o.ref] = newCid());
+    const who = localStorage.getItem("aj.adminName") || "";
+    const rows = f.rows.map(r => `<tr class="${r.kind === "reversal" ? "rvl" : r.reversed ? "rev" : ""}"><td><b>${E(r.id)}</b>${r.legacy ? `<div class="muted" dir="auto">${E(L("led.legacy"))}</div>` : ""}</td>
+        <td>${E(r.date || "")}</td><td dir="auto">${E(L("pm." + r.method))}${r.kind === "reversal" ? `<div class="muted" dir="auto">${E(L("doc.reversal", { id: r.reverses }))}</div>` : r.reversed ? `<div class="muted" dir="auto">${E(L("doc.reversed"))} (${E(r.reversedBy)})</div>` : ""}</td>
+        <td>${r.reference ? `<code class="ref">${E(r.reference)}</code>` : "—"}</td><td style="text-align:end;white-space:nowrap">${r.kind === "reversal" ? "−" : ""}${money(r.amount)}</td>
+        <td dir="auto" class="muted" style="font-size:12px">${E(r.at || "")} · ${E(r.by || "")}${r.note ? `<div dir="auto">${E(r.note)}</div>` : ""}</td>
+        <td>${r.kind === "payment" && !r.reversed ? `<button class="bt r" data-rev="${E(r.id)}" data-ref="${E(o.ref)}" dir="auto">${E(L("led.reverse"))}</button>` : ""}</td></tr>`).join("");
+    return `<section class="fin" dir="${ownerLang() === "ar" ? "rtl" : "ltr"}"><h3>${E(L("led.title"))}</h3>
+      <div class="figs">${fig(L("pay.total"), money(f.total))}${fig(L("pay.suggested", { pct: p.pct || 50 }), p.required ? money(p.amount) : E(L("led.notReq")), "sub")}
+        ${fig(L("doc.received"), money(f.received), "rec")}${fig(L("pay.balance"), money(f.remaining), f.remaining > 0 ? "due" : "")}
+        ${f.excess > 0 ? fig(L("led.credit"), money(f.excess), "cr") : ""}
+        ${fig(L("doc.payStatus"), psPill(f.status))}${fig(L("led.approval"), apPill(o) + (appr(o) ? `<div class="muted" style="font-size:11.5px;margin-top:3px" dir="auto">${E(L("led.approvedOn", { at: o.approval.at || "" }))}${o.approval.by ? " · " + E(o.approval.by) : ""}</div>` : ""))}</div>
+      ${(o.quote && o.quote.delivery && o.quote.delivery.tbc) ? `<p class="muted" dir="auto" style="margin:8px 0 0">${E(L("pay.tbcNote"))}</p>` : ""}
+      ${o.legacyRef ? `<p class="muted" dir="auto" style="margin:8px 0 0">${E(L("led.legacyRef", { ref: o.legacyRef }))}</p>` : ""}
+      <div class="row2 acts2">${!appr(o) && !cancelled ? `<button class="bt g" data-approve="${E(o.ref)}" dir="auto">✓ ${E(L("led.approve"))}</button>` : ""}
+        <button class="bt l" data-pdf="${E(o.ref)}" data-kind="provisional" dir="auto">${E(L("led.pdfProv"))}</button>
+        ${appr(o) ? `<button class="bt" data-pdf="${E(o.ref)}" data-kind="approved" dir="auto">${E(L("led.pdfAppr"))}</button>` : ""}
+        <a class="bt l" target="_blank" rel="noopener" href="${E(link)}">Customer document ↗</a>
+        ${appr(o) && wa ? `<a class="bt l" target="_blank" rel="noopener" dir="auto" href="https://wa.me/${wa}?text=${encodeURIComponent(waTxt)}">${E(L("led.sendWa"))}</a>` : ""}</div>
+      <h4 dir="auto">${E(L("doc.payHist"))}</h4>
+      ${rows ? `<div class="scrollx"><table class="tb led"><thead><tr><th>#</th><th>${E(L("doc.date"))}</th><th>${E(L("pay.method"))}</th><th>${E(L("doc.ref"))}</th><th style="text-align:end">${E(L("doc.amount"))}</th><th>${E(L("led.recAt"))} · ${E(L("led.recBy"))}</th><th></th></tr></thead><tbody>${rows}</tbody>
+        <tfoot><tr><td colspan="4"><b>${E(L("doc.received"))}</b></td><td style="text-align:end"><b>${money(f.received)}</b></td><td colspan="2"></td></tr></tfoot></table></div>` : `<p class="muted" dir="auto">${E(L("doc.noPay"))}</p>`}
+      <form class="recpay" data-recform="${E(o.ref)}" data-cid="${E(cid)}" autocomplete="off"><h4 dir="auto">${E(L("led.record"))}</h4>
+        <div class="recgrid"><label dir="auto">${E(L("led.amount"))}<input class="in2" name="amount" inputmode="decimal" required pattern="[0-9]+([.,][0-9]{1,3})?" dir="ltr"></label>
+          <label dir="auto">${E(L("pay.method"))}<select name="method" required>${(D.methods || ["cliq", "cash", "bank", "card", "other"]).map(m => `<option value="${m}">${E(L("pm." + m))}</option>`).join("")}</select></label>
+          <label dir="auto">${E(L("led.date"))}<input class="in2" name="date" type="date" required max="${today()}" value="${today()}"></label>
+          <label dir="auto">${E(L("led.ref"))}<input class="in2" name="reference" maxlength="60" dir="ltr"></label>
+          <label dir="auto" class="w2">${E(L("led.note"))}<input class="in2" name="note" maxlength="300"></label>
+          <label dir="auto">${E(L("led.by"))}<input class="in2" name="by" maxlength="40" value="${E(who)}"></label></div>
+        <button class="bt g" type="submit" dir="auto">${E(L("led.save"))}</button></form></section>`;
+  }
+  const openRefs = new Set();
+  function keepOpen() { openRefs.clear(); document.querySelectorAll("details.ord2[open]").forEach(d => openRefs.add(d.dataset.ref)); }
+  function replaceOrder(o) { const i = D.orders.findIndex(x => x.ref === o.ref); if (i >= 0) D.orders[i] = o; keepOpen(); openRefs.add(o.ref); tabs(); orders(); }
+  async function api2(op, extra, btn) {                                    // ledger operations: error codes → texts in the owner's language
+    try { return await api(op, extra, btn); }
+    catch (e) { if (ERR[e.message]) throw new Error(L(ERR[e.message])); throw e; }
+  }
+  async function recordPayment(e) {
+    const fm = e.target.closest("[data-recform]"); if (!fm) return;
+    const ref = fm.dataset.recform, v = Object.fromEntries(new FormData(fm).entries()), btn = fm.querySelector("button[type=submit]");
+    const amt = String(v.amount || "").trim().replace(",", ".");
+    if (!/^\d{1,6}(\.\d{1,3})?$/.test(amt) || !(Number(amt) > 0)) throw new Error(L("led.errAmount"));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date || "") || v.date > today()) throw new Error(L("led.errDate"));
+    if (!confirm(L("led.confirm", { amount: money(amt), method: L("pm." + v.method), ref }))) return;
+    try { localStorage.setItem("aj.adminName", v.by || ""); } catch (x) { }
+    const body = { ref, amount: amt, method: v.method, date: v.date, reference: v.reference, note: v.note, by: v.by, cid: fm.dataset.cid };
+    let r;
+    try { r = await api2("recordPayment", body, btn); }
+    catch (err) {
+      if (err.message !== "DUP_REF") throw err;
+      if (!confirm(L("led.dup"))) return;
+      r = await api2("recordPayment", Object.assign(body, { force: true }), btn);
+    }
+    delete forms[ref];                                                     // the next payment gets a new one-time id
+    replaceOrder(r.order); toast(`${ref}: ${L("led.saved")} – ${L("ps." + r.order.fin.status)}`);
   }
   async function orderClick(e) {
     const fb = e.target.closest("[data-filter]");
     if (fb) { filter.status = fb.dataset.filter; return orders(); }
-    const vb = e.target.closest("[data-verify]"), ib = e.target.closest("[data-payissue]");
-    if (vb || ib) {
-      const ref = (vb || ib).dataset.verify || (vb || ib).dataset.payissue, o = D.orders.find(x => x.ref === ref), ne = document.querySelector(`[data-paynote="${CSS.escape(ref)}"]`);
-      if (vb && !confirm(L("adm.verifyAsk", { amount: money(o.payment.amount), ref }))) return;
-      const r = await api(vb ? "verifyPayment" : "paymentIssue", { ref, note: ne ? ne.value : "" }, vb || ib);
-      o.status = r.status; o.payment = r.payment; toast(`${ref}: ${stLabel(r.status)}`); tabs(); orders(); return;
+    const ab = e.target.closest("[data-approve]");
+    if (ab) {
+      const o = D.orders.find(x => x.ref === ab.dataset.approve);
+      if (!confirm(L("led.approveAsk", { ref: o.ref, status: L("ps." + fin(o).status) }))) return;
+      const r = await api2("approveOrder", { ref: o.ref, by: localStorage.getItem("aj.adminName") || "" }, ab);
+      replaceOrder(r.order); toast(`${o.ref}: ${L("led.apprDone")}`); return;
+    }
+    const rb = e.target.closest("[data-rev]");
+    if (rb) {
+      const reason = prompt(L("led.reverseAsk", { id: rb.dataset.rev })); if (reason === null) return;
+      if (reason.trim().length < 3) throw new Error(L("led.errReason"));
+      const r = await api2("reversePayment", { ref: rb.dataset.ref, id: rb.dataset.rev, reason: reason.trim(), by: localStorage.getItem("aj.adminName") || "", cid: newCid() }, rb);
+      replaceOrder(r.order); toast(`${rb.dataset.ref}: ${L("led.revDone")}`); return;
     }
     const p = e.target.closest("[data-pdf]");
-    if (p) { const r = await api("invoicePdf", { ref: p.dataset.pdf }, p); downloadB64(r.base64, r.filename, "application/pdf"); return; }
+    if (p) { const r = await api2("invoicePdf", { ref: p.dataset.pdf, kind: p.dataset.kind }, p); downloadB64(r.base64, r.filename, "application/pdf"); return; }
     const rs = e.target.closest("[data-resend]");
     if (rs && confirm("Send the order email (and WhatsApp alert, if set up) again?")) { const r = await api("resend", { ref: rs.dataset.resend }, rs); toast("Done: " + JSON.stringify(r.result)); }
   }
@@ -423,12 +498,12 @@
           <label>Notice during Ramadan (hours) <input class="in2" id="rnh" type="number" min="0" max="720" value="${E(o.ramadanNoticeHours != null && o.ramadanNoticeHours !== "" ? o.ramadanNoticeHours : 3)}" style="width:80px"></label></div>
         <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies to deliveries dated from the start date to the end date, both included; all other delivery dates need the normal notice. Saved with the Save button above.</p></div>
       <div class="card2" id="payCard"><h2>Advance payment (CliQ)</h2>
-        <div class="row2"><label class="sw"><input type="checkbox" id="pen" ${pay.enabled !== false ? "checked" : ""}> Require an advance payment for larger orders</label></div>
+        <div class="row2"><label class="sw"><input type="checkbox" id="pen" ${pay.enabled !== false ? "checked" : ""}> Suggest an advance payment for larger orders</label></div>
         <div class="row2" style="margin-top:10px"><label>For orders above JOD <input class="in2" id="pover" type="number" min="0" step="0.001" value="${E(pay.depositOver)}" style="width:100px"></label>
           <label>Advance payment % <input class="in2" id="ppct" type="number" min="1" max="100" step="1" value="${E(pay.depositPct)}" style="width:80px"></label></div>
         <div class="row2" style="margin-top:10px"><label>CliQ alias <input class="in2" id="palias" value="${E(pay.cliqAlias)}" maxlength="60" dir="ltr"></label>
           <label>Beneficiary name <input class="in2" id="pname" value="${E(pay.cliqName)}" maxlength="80" dir="ltr"></label><span class="sp"></span><button class="bt" id="saveP">Save</button></div>
-        <p class="muted" style="margin-top:6px">The amount is checked on the order's FINAL total (after discounts, with delivery). Exactly the threshold or less: no advance payment. Customers see the CliQ alias and beneficiary name after sending their order and enter their transfer reference; orders stay “Awaiting advance payment” / “to verify” until you mark the advance as verified, and they can only be confirmed after that.</p></div>
+        <p class="muted" style="margin-top:6px">The amount is checked on the order's FINAL total (after discounts, with delivery). Exactly the threshold or less: no advance payment. This is a SUGGESTED advance: customers see it with the CliQ alias and beneficiary name after sending their order and may transfer any amount. Customers cannot report or confirm a payment – you record each amount that has actually arrived in the order's “Payments & invoice” section; the received total, remaining balance and payment status are calculated from those records. Approving an order is a separate action.</p></div>
       <div class="card2"><h2>Delivery areas &amp; fees <span class="sp"></span><button class="bt l" id="addA">+ Area</button></h2>
         ${del.areas.filter(a => a.fee != null && a.fee !== "").map(a => { const i = del.areas.indexOf(a), on = a.promoFree === true; return `<div class="promoA ${on ? "on" : ""}">
           <div><div class="pk">Opening promotion · ${E(en(a.name))}</div><b>${on ? "ON – delivery is FREE (customers see JOD " + E(a.fee) + " crossed out)" : "OFF – customers pay JOD " + E(a.fee)}</b></div>

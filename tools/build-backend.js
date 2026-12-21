@@ -16,7 +16,9 @@ if (!m) throw new Error("UI_DEFAULTS_ block not found in backend/Code.gs");
 const { ui } = require("./seed/ui-source.js");
 const LANGS = ["en", "ar", "tr", "es", "fr", "bg", "ru", "uk"];
 const have = [...m[1].matchAll(/^  "([^"]+)":/gm)].map(x => x[1]);
-const keys = have.concat(Object.keys(require("./seed/pay-texts.json")).filter(k => !have.includes(k)));
+const PAYK = Object.keys(require("./seed/pay-texts.json"));
+/* payment texts come only from pay-texts.json: earlier payment keys that were removed there are dropped */
+const keys = have.filter(k => !/^(pay|adm|status\.(awaiting_payment|payment_review|deposit_verified|payment_issue)|done\.await)/.test(k) || PAYK.includes(k)).concat(PAYK.filter(k => !have.includes(k)));
 const lines = keys.map(k => {
   if (!ui[k]) throw new Error("No text for " + k + " in tools/seed/ui-source.js");
   return `  ${JSON.stringify(k)}: { ${LANGS.map(l => `${l}: ${JSON.stringify(ui[k][l])}`).join(", ")} }`;

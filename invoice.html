@@ -5,14 +5,14 @@
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Invoice – Al Jalilah</title>
+<title>Order document – Al Jalilah</title>
 <link rel="icon" type="image/png" href="assets/al-jalilah-logo-gold.png">
-<link rel="stylesheet" href="assets/fonts.css?v=2026122103">
-<link rel="stylesheet" href="assets/site.css?v=2026122103">
-<script src="config.js?v=2026122103"></script>
-<script src="assets/core.js?v=2026122103"></script>
-<script src="assets/pay.js?v=2026122103"></script>
-<link rel="stylesheet" href="assets/pay.css?v=2026122103">
+<link rel="stylesheet" href="assets/fonts.css?v=2026122201">
+<link rel="stylesheet" href="assets/site.css?v=2026122201">
+<script src="config.js?v=2026122201"></script>
+<script src="assets/core.js?v=2026122201"></script>
+<script src="assets/pay.js?v=2026122201"></script>
+<link rel="stylesheet" href="assets/pay.css?v=2026122201">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#e9e3d8;font-family:var(--sans);color:var(--brown);font-size:13px}
@@ -77,23 +77,31 @@ html:lang(ar) .ft .ty{font-style:normal}
   let data = null;
   function ui(k, vars) { let s = A.tr(data.ui[k]) || k; if (vars) Object.keys(vars).forEach(v => s = s.split("{" + v + "}").join(vars[v])); return s; }
   const M = n => `<bdi>JOD ${Number(n || 0).toFixed(3)}</bdi>`;
+  /* two document states: PROVISIONAL (before the company approves the order) and COMPANY APPROVED (with the payment
+     history recorded by the company). The server decides which one this link may show. */
   function render() {
-    const o = data.order, q = o.quote, c = o.customer, b = data.business, d = q.delivery;
-    document.title = `${ui("inv.title")} ${o.invoiceNo || o.ref} – Al Jalilah`;
+    const o = data.order, q = o.quote, c = o.customer, b = data.business, d = q.delivery, approved = data.doc === "approved", f = data.fin;
+    const titleK = approved ? "doc.apprTitle" : "doc.provTitle", invNo = (data.approval && data.approval.invoiceNo) || o.invoiceNo || o.ref;
+    document.title = `${ui(titleK)} ${approved ? invNo : o.ref} – Al Jalilah`;
     document.getElementById("bar").innerHTML = `<button class="p" type="button" onclick="print()">${E(ui("inv.print"))}</button><span class="h">${E(ui("inv.printHint"))}</span>`;
-    const one = !o.invoiceNo || o.invoiceNo === o.ref;                // new orders: one number (YYMMDDNN)
     const X = v => `<bdi>${E(v)}</bdi>`;
     const delTxt = d.free ? ui("order.free") : d.tbc ? ui("order.tbc") : `JOD ${Number(d.fee).toFixed(3)}`;
-    const promo = d.free && d.reason === "promo" && d.regular != null;
-    const pay = o.payment && o.payment.required ? o.payment : null;          // advance payment (CliQ); "received" only after the owner verified it   // opening promotion: regular fee crossed out, JOD 0 charged
-    const status = ui("status." + (o.status || "new"));
-    document.getElementById("doc").innerHTML = `<div class="sheet">
+    const promo = d.free && d.reason === "promo" && d.regular != null;      // opening promotion: regular fee crossed out, JOD 0 charged
+    const pay = o.payment && o.payment.required ? o.payment : null;          // the suggested advance – a reference only, never a receipt
+    const meta = approved
+      ? [[ui("inv.no"), invNo]].concat(invNo !== o.ref ? [[ui("doc.orderNo"), o.ref]] : []).concat([[ui("inv.date"), o.createdAt], [ui("doc.apprOn"), data.approval.at || ""]])
+      : [[ui("doc.orderNo"), o.invoiceNo && o.invoiceNo !== o.ref ? o.ref + " / " + o.invoiceNo : o.ref], [ui("doc.provNo"), o.provNo || "P-" + o.ref], [ui("inv.date"), o.createdAt]];
+    const pst = s => `<span class="pstat ${E(s)}">${E(ui("ps." + s))}</span>`;
+    const hist = approved ? (f.rows.length ? `<table class="ph"><thead><tr><th>${E(ui("doc.date"))}</th><th>${E(ui("pay.method"))}</th><th>${E(ui("doc.ref"))}</th><th class="num">${E(ui("doc.amount"))}</th></tr></thead><tbody>
+        ${f.rows.map(r => `<tr class="${r.kind === "reversal" ? "rvl" : r.reversed ? "rev" : ""}"><td><bdi>${E(r.date || "")}</bdi></td><td><bdi>${E(r.id)}</bdi> · ${E(ui("pm." + r.method))}${r.kind === "reversal" ? " – " + E(ui("doc.reversal", { id: r.reverses })) : r.reversed ? " – " + E(ui("doc.reversed")) : ""}</td>
+          <td><bdi dir="ltr">${E(r.reference || "—")}</bdi></td><td class="num">${r.kind === "reversal" ? "−" : ""}${M(r.amount)}</td></tr>`).join("")}</tbody></table>`
+        : `<p class="muted" style="margin-top:6px">${E(ui("doc.noPay"))}</p>`) : "";
+    document.getElementById("doc").innerHTML = `<div class="sheet" data-doc="${approved ? "approved" : "provisional"}">
       <div class="hd"><div><img src="assets/al-jalilah-logo-gold.png" alt="Al Jalilah"><div class="bn">AL JALILAH – ARABIAN HOSPITALITY</div></div>
-        <div class="ti"><h1>${E(ui("inv.title"))}</h1><table>
-          <tr><td>${E(ui("inv.no"))}</td><td><bdi>${E(one ? o.ref : o.invoiceNo)}</bdi></td></tr>
-          ${one ? "" : `<tr><td>${E(ui("done.ref"))}</td><td><bdi>${E(o.ref)}</bdi></td></tr>`}
-          <tr><td>${E(ui("inv.date"))}</td><td><bdi>${E(o.createdAt)}</bdi></td></tr></table>
-          <div class="st ${pay && pay.status !== "verified" ? "pay" : ""}">${E(ui("inv.status"))}: ${E(status)}${(o.status === "new" || o.status === "review") ? `<span>${E(ui("inv.pending"))}</span>` : ""}</div></div></div>
+        <div class="ti"><h1>${E(ui(titleK))}</h1><table>${meta.map(([k, v]) => `<tr><td>${E(k)}</td><td><bdi>${E(v)}</bdi></td></tr>`).join("")}</table>
+          ${approved ? `<div class="st">${E(ui("doc.payStatus"))}: ${pst(f.status)}</div>` : `<div class="st pay">${E(ui("led.approval"))}: ${E(ui("ap.provisional"))}</div>`}</div></div>
+      ${approved ? `<div class="apprban" role="note"><b>${E(ui("doc.apprTitle"))}</b>${E(ui("doc.apprNote"))}</div>`
+        : `<div class="provban" role="alert"><b>${E(ui("doc.provBanner"))}</b><span>${E(ui("doc.provNote"))}</span></div>`}
       <div class="two"><div class="box"><div class="k">${E(ui("inv.billTo"))}</div><div><b>${X(c.name)}</b></div><div><bdi>${E(c.phone)}</bdi></div>${c.whatsapp ? `<div>WhatsApp: <bdi>${E(c.whatsapp)}</bdi></div>` : ""}</div>
         <div class="box"><div class="k">${E(ui("inv.deliverTo"))}</div><div>${E(A.tr(c.areaName) || c.area)} – ${X(c.neighborhood)}</div><div>${X(c.address)}</div>
           <div>${E(ui("inv.preferred"))}: <bdi>${E(c.date)}${c.time ? " " + E(c.time) : ""}</bdi></div></div></div>
@@ -104,15 +112,16 @@ html:lang(ar) .ft .ty{font-style:normal}
         ${q.discount && q.discount.amount > 0 ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>−${M(q.discount.amount)}</td></tr><tr><td>${E(ui("order.afterDiscount"))}</td><td>${M(q.afterDiscount)}</td></tr>` : (q.discount ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>${E(ui("order.freeByCode"))}</td></tr>` : "")}
         <tr><td>${E(ui("order.delivery"))}${promo ? `<span class="sub">${E(ui("delivery.promo"))}</span>` : ""}${d.free && d.reason === "threshold" ? `<span class="sub">${E(ui("order.freeEarned", { area: A.tr(c.areaName) || c.area, amount: A.num(d.freeOver) })).replace(/JOD (\d)/g, "JOD\u00A0$1").replace(/(\d) د\.أ/g, "$1\u00A0د.أ")}</span>` : ""}</td><td><bdi>${promo ? `<s class="was">JOD ${Number(d.regular).toFixed(3)}</s> ` : ""}${E(promo ? delTxt.toLocaleUpperCase(A.lang()) : delTxt)}</bdi></td></tr>
         <tr class="g"><td>${E(ui("inv.totalDue"))}</td><td>${M(q.total)}</td></tr>
-        ${pay ? `<tr class="pa"><td>${E(ui("pay.advance", { pct: A.num(pay.pct) }))}</td><td>${M(pay.amount)}</td></tr>
-          ${pay.status === "verified" ? `<tr class="pa rec"><td>${E(ui("pay.received"))}</td><td>${M(pay.received)}</td></tr>` : ""}
-          <tr class="pa"><td>${E(ui("pay.balance"))}</td><td>${M(pay.balance)}</td></tr>` : ""}</table>
-      ${pay ? `<div class="paymeta"><span>${E(ui("pay.method"))}: ${E(ui("pay.cliq"))}</span>${pay.reference ? `<span>${E(ui("pay.yourRef"))}: <bdi dir="ltr">${E(pay.reference)}</bdi></span>` : ""}</div>
-        <div id="paypanel" class="noprint"></div>` : ""}
+        ${!approved && pay ? `<tr class="pa"><td>${E(ui("pay.suggested", { pct: A.num(pay.pct) }))}</td><td>${M(pay.amount)}</td></tr>` : ""}
+        ${approved ? `<tr class="pa rec"><td>${E(ui("doc.received"))}</td><td>${M(f.received)}</td></tr><tr class="pa"><td><b>${E(ui("pay.balance"))}</b></td><td><b>${M(f.remaining)}</b></td></tr>
+          ${f.excess > 0 ? `<tr class="pa"><td>${E(ui("doc.credit"))}</td><td>${M(f.excess)}</td></tr>` : ""}` : ""}</table>
+      ${d.tbc ? `<div class="wn">${E(ui("pay.tbcNote"))}</div>` : ""}
+      ${approved ? `<div class="phk">${E(ui("doc.payHist"))}</div>${hist}` : ""}
+      <div id="paypanel" class="noprint"></div>
       ${o.gift ? `<div class="gift"><b>${E(ui("inv.gift"))}</b>${E(A.tr(o.gift.title))} – ${E(A.tr(o.gift.text))}</div>` : ""}
       ${q.lines.some(l => l.weightRange) ? `<div class="wn">${E(ui("order.weightNote"))}</div>` : ""}
       ${c.notes ? `<div class="notes"><b>${E(ui("inv.notes"))}</b><div dir="auto" style="text-align:start">${E(c.notes).replace(/\n/g, "<br>")}</div></div>` : ""}
-      <div class="ft"><div class="ty">${E(ui("inv.thanks"))}</div><div>${E(ui("inv.terms"))}</div>
+      <div class="ft"><div class="ty">${E(ui("inv.thanks"))}</div>${approved ? "" : `<div>${E(ui("inv.terms"))}</div>`}
         <div>${[b.phone, b.instagram, b.website].filter(Boolean).map(v => `<bdi dir="ltr">${E(v)}</bdi>`).join(" · ")}</div></div></div>`;
   }
   try { await A.loadCatalog(); } catch (e) { }
@@ -123,10 +132,12 @@ html:lang(ar) .ft .ty{font-style:normal}
   if (!data || !data.ok) { document.getElementById("doc").innerHTML = `<div class="msg">${E(A.t("inv.notFound"))}</div>`; return; }
   A.setLang(data.order.invoiceLang || (data.order.lang === "ar" ? "ar" : "en"), true);   // Arabic orders → Arabic, all others → English
   render();
-  const pay = data.order.payment;
-  if (pay && pay.required && pay.status !== "verified" && data.order.status !== "cancelled" && window.AJPay)
-    AJPay.mount(document.getElementById("paypanel"), { ref: data.order.ref, k: p.get("k"), payment: pay, cliq: data.cliq || {}, tbc: !!data.order.quote.delivery.tbc,
-      t: ui, money: n => `JOD ${Number(n || 0).toFixed(3)}`, onChange: (np, st) => { data.order.payment = np; if (st) data.order.status = st; const keep = document.getElementById("paypanel"); render(); const slot = document.getElementById("paypanel"); if (slot && keep) slot.replaceWith(keep); } });
+  /* CliQ details (information only – no customer input): before approval when an advance is suggested,
+     after approval while a balance remains */
+  const o = data.order, pay = o.payment, slot = document.getElementById("paypanel");
+  const show = o.status !== "cancelled" && pay && pay.required && (data.doc !== "approved" || data.fin.remaining > 0);
+  if (show && window.AJPay && slot) AJPay.mount(slot, { ref: o.ref, payment: Object.assign({}, pay, { total: o.quote.total }), cliq: data.cliq || {}, tbc: !!o.quote.delivery.tbc,
+    remaining: data.doc === "approved" ? data.fin.remaining : null, t: ui, money: n => `JOD ${Number(n || 0).toFixed(3)}` });
 })();
 </script>
 </body>

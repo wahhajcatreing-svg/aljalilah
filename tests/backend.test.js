@@ -58,12 +58,13 @@ ok(g.get({ action: "catalog" }).items.some(i => i.id === "kunafa-tray--3-kg" && 
 ok(g.post({ action: "quote", items: [{ id: "kunafa-tray--3-kg", qty: 2 }] }).subtotal === 36, "new product orderable");
 ok(g.post({ action: "admin", op: "saveDiscount", token: T, record: { code: "RAMADAN10", type: "percent", value: 10, active: false } }).ok, "deactivate");
 ok(g.post({ action: "quote", items: [{ id: "pickles--500-gr", qty: 1 }], code: "RAMADAN10" }).discountError === "INVALID", "deactivated code rejected");
-ok(o.status === "awaiting_payment" && o.payment.required && o.payment.amount === 142, "JOD 284 order waits for the 50% advance (JOD 142)");
-ok(/Verify the advance payment/.test(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).message), "cannot confirm before the advance is verified");
-ok(g.post({ action: "admin", op: "verifyPayment", token: T, ref: o.ref }).status === "deposit_verified", "owner verifies the advance");
-ok(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).ok, "status");
+ok(o.status === "new" && o.payment.required && o.payment.amount === 142 && o.doc === "provisional", "JOD 284 order: status new, suggested advance JOD 142, provisional document");
+ok(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).error === "NEED_APPROVAL", "cannot mark Approved/confirmed without the approval action");
+{ const ap = g.post({ action: "admin", op: "approveOrder", token: T, ref: o.ref, by: "Owner" }); ok(ap.ok && ap.order.status === "confirmed" && ap.order.approval.status === "approved" && ap.order.fin.status === "awaiting", "owner approves the order (still awaiting payment)"); }
+ok(g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "preparing" }).ok && g.post({ action: "admin", op: "setStatus", token: T, ref: o.ref, status: "confirmed" }).ok, "status");
 const d = g.post({ action: "admin", op: "data", token: T }); ok(d.orders[0].status && d.orders.find(x => x.ref === o.ref).status === "confirmed" && d.discounts.length === 1, "orders in dashboard");
-const pdf = g.post({ action: "admin", op: "invoicePdf", token: T, ref: o.ref }); ok(pdf.ok && pdf.base64.length > 100 && pdf.filename === "AlJalilah-Invoice-" + o.ref + "-AR.pdf", "invoice pdf (Arabic order → Arabic invoice): " + pdf.filename);
+const pdf = g.post({ action: "admin", op: "invoicePdf", token: T, ref: o.ref }); ok(pdf.ok && pdf.base64.length > 100 && pdf.filename === "AlJalilah-Provisional-" + o.ref + "-AR.pdf", "provisional pdf (Arabic order → Arabic document): " + pdf.filename);
+const pdf2 = g.post({ action: "admin", op: "invoicePdf", token: T, ref: o.ref, kind: "approved" }); ok(pdf2.ok && pdf2.filename === "AlJalilah-Approved-Invoice-" + o.ref + "-AR.pdf", "approved invoice pdf: " + pdf2.filename);
 { const nt = g.post({ action: "admin", op: "uploadImage", token: T, name: "x.jpg", mime: "image/jpeg", data: "AAAA" }); ok(nt.error === "SERVER" && /GITHUB_TOKEN/.test(nt.message), "photo upload without GITHUB_TOKEN → clear message, nothing stored"); }
 ok(!Object.values(g.files).some(f => f.sharing), "no Drive file is ever shared publicly");
 ok(g.post({ action: "admin", op: "addLanguage", token: T, code: "de", name: "Deutsch", dir: "ltr" }).ok && g.get({ action: "catalog" }).settings.languages.length === 9, "add language");
@@ -89,14 +90,14 @@ const files0 = () => Object.values(gl.files).filter(f => /\.pdf$/.test(f.name) &
 const place = (lang, extra) => gl.post(Object.assign({ action: "order", token: tok(), lang, items: [{ id: "hummus--500-gr", qty: 3 }, { id: "whole-lamb-rice--local-12-14-kg-price-per-kg", qty: 12 }], gift: "kunafa", customer: Object.assign({}, cust, { notes: "Please call before delivery." }) }, extra || {}));
 const before = files0(), oe = place("en"), afterEn = files0();
 ok(oe.ok && oe.ref === L + "01" && oe.invoiceNo === oe.ref, "first order of the day → " + oe.ref + " (legacy test order does not affect numbering)");
-ok(afterEn - before === 1 && Object.values(gl.files).some(f => f.name === "AlJalilah-Invoice-" + oe.ref + "-EN.pdf"), "English order → exactly ONE invoice, in English");
+ok(afterEn - before === 1 && Object.values(gl.files).some(f => f.name === "AlJalilah-Provisional-" + oe.ref + "-EN.pdf"), "English order → exactly ONE invoice, in English");
 const results = ["ar", "tr", "es", "fr", "bg", "ru", "uk"].map(lg => [lg, place(lg)]);
 results.forEach(([lg, r], i) => ok(r.ok && r.ref === L + String(i + 2).padStart(2, "0"), lg + " order → consecutive number " + r.ref));
-results.forEach(([lg, r]) => { const want = lg === "ar" ? "AR" : "EN"; ok(Object.values(gl.files).filter(f => f.name.startsWith("AlJalilah-Invoice-" + r.ref + "-")).map(f => f.name).join() === "AlJalilah-Invoice-" + r.ref + "-" + want + ".pdf", lg + " order → only the " + want + " invoice"); });
+results.forEach(([lg, r]) => { const want = lg === "ar" ? "AR" : "EN"; ok(Object.values(gl.files).filter(f => f.name.startsWith("AlJalilah-Provisional-" + r.ref + "-")).map(f => f.name).join() === "AlJalilah-Provisional-" + r.ref + "-" + want + ".pdf", lg + " order → only the " + want + " invoice"); });
 ok(files0() - before === 8, "8 orders → 8 invoice PDFs (not 8 per order)");
 const pdfHtml = n => Object.values(gl.files).find(f => f.name === n).blob.bytes.toString("utf8");
-const arHtml = pdfHtml("AlJalilah-Invoice-" + results[0][1].ref + "-AR.pdf"), enHtml = pdfHtml("AlJalilah-Invoice-" + results[1][1].ref + "-EN.pdf");
-ok(arHtml.includes("فاتورة") && arHtml.includes("حمص") && arHtml.includes("JOD 309.000") && enHtml.includes("INVOICE") && enHtml.includes("Hummus") && enHtml.includes("JOD 309.000"), "invoices keep all prices (AR + EN)");
+const arHtml = pdfHtml("AlJalilah-Provisional-" + results[0][1].ref + "-AR.pdf"), enHtml = pdfHtml("AlJalilah-Provisional-" + results[1][1].ref + "-EN.pdf");
+ok(arHtml.includes("فاتورة") && arHtml.includes("حمص") && arHtml.includes("JOD 309.000") && enHtml.includes("PROVISIONAL ORDER SUMMARY") && enHtml.includes("UNAPPROVED – NOT AN OFFICIAL INVOICE") && enHtml.includes("Hummus") && enHtml.includes("JOD 309.000"), "invoices keep all prices (AR + EN)");
 ok(!arHtml.includes("INV-") && !/AJ-\d/.test(arHtml) && (arHtml.match(new RegExp(results[0][1].ref, "g")) || []).length >= 1, "invoice shows only the YYMMDDNN number");
 gl.ctx.saveUI_("unit.box", { en: "500 g box", ar: "علبة 500 غ", tr: "500 g kap", es: "envase de 500 g", fr: "barquette de 500 g", bg: "кутия 500 г", ru: "контейнер 500 г", uk: "My own text" }); gl.ctx.bump_();   // as in the live Sheet today (+ one owner edit)
 ok(/Updated languages: en, ar, tr, es, fr, bg, ru$/.test(gl.ctx.updateBoxUnitText()) && gl.get({ action: "catalog" }).ui["unit.box"].uk === "My own text" && /none/.test(gl.ctx.updateBoxUnitText()), "updateBoxUnitText changes only the original wording, once");
