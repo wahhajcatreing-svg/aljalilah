@@ -6,6 +6,8 @@ const { chromium, devices } = require("playwright");
 const assert = require("assert");
 const { g } = require("./server");
 const BASE = "http://localhost:" + process.argv[2];
+const RAM = "During Ramadan, we accept same-day delivery orders, provided the order is placed at least 3 hours before the delivery time. During Ramadan we deliver from 12:00 noon until 3:00 AM.";
+const NORM = "Please place your order at least 24 hours before your requested delivery time. We deliver daily from 12:00 noon until midnight.";
 let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); };
 const RealDate = Date;
 function serverAt(iso) { const t0 = new RealDate(iso).getTime(); class Fixed extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t0); } static now() { return t0; } } g.ctx.Date = Fixed; }
@@ -45,7 +47,7 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
   for (const [name, prof] of PROFILES) {
     const { ctx, page } = await checkout(prof, "en", "2026-12-21T17:00:00+03:00");
     const nt = await page.locator("#dnotice").innerText();
-    ok(nt === "Please place your order at least 24 hours before your requested delivery time.", `${name}: 24-hour notice shown at checkout`);
+    ok(nt === NORM, `${name}: 24-hour notice shown at checkout`);
     const near = await page.evaluate(() => { const t = document.querySelector('.fld[data-f="time"]').getBoundingClientRect(), d = document.querySelector("#dnotice").getBoundingClientRect(); return d.top - t.bottom; });
     ok(near >= 0 && near < 60, `${name}: notice placed right under the date/time fields (${Math.round(near)} px)`);
     ok(await page.getAttribute("#f-date", "min") === "2026-12-21", `${name}: outside Ramadan the calendar starts today (picking today shows the apology)`);
@@ -62,7 +64,7 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
   /* ---------- the same in Arabic ---------- */
   {
     const { ctx, page } = await checkout(PROFILES[0][1], "ar", "2026-12-21T17:00:00+03:00");
-    ok(await page.locator("#dnotice").innerText() === "يرجى تقديم طلبك قبل 24 ساعة على الأقل من موعد التوصيل المطلوب.", "Arabic: 24-hour notice");
+    ok(await page.locator("#dnotice").innerText() === "يرجى تقديم طلبك قبل 24 ساعة على الأقل من موعد التوصيل المطلوب. نوصّل طلباتكم يومياً من الساعة 12 ظهراً حتى منتصف الليل.", "Arabic: 24-hour notice with delivery hours");
     await fill(page, "2026-12-22", "15:00");
     const em = await page.locator('.fld[data-f="time"] .em').innerText();
     ok(em.includes("قريب جداً") && em.includes("17:00"), "Arabic: too-soon message with earliest time: " + em);
@@ -72,7 +74,7 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
   /* ---------- during Ramadan: 3 h ---------- */
   for (const [name, prof] of PROFILES) {
     const { ctx, page } = await checkout(prof, "en", "2027-02-10T15:00:00+03:00");
-    ok(await page.locator("#dnotice").innerText() === "During Ramadan, we accept same-day delivery orders, provided the order is placed at least 3 hours before the delivery time.", `${name}: Ramadan 3-hour notice`);
+    ok(await page.locator("#dnotice").innerText() === RAM, `${name}: Ramadan 3-hour notice with Ramadan delivery hours`);
     ok(await page.getAttribute("#f-date", "min") === "2027-02-10", `${name}: same-day delivery possible during Ramadan`);
     await fill(page, "2027-02-10", "17:30");
     ok((await page.locator('.fld[data-f="time"] .em').innerText()).includes("18:00"), `${name}: 2 h 30 min ahead refused, earliest 18:00`);
@@ -81,12 +83,10 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     await ctx.close();
   }
   /* ---------- the rule follows the selected delivery date ---------- */
-  const RAM = "During Ramadan, we accept same-day delivery orders, provided the order is placed at least 3 hours before the delivery time.";
-  const NORM = "Please place your order at least 24 hours before your requested delivery time.";
   for (const [name, prof] of PROFILES) {
     let { ctx, page } = await checkout(prof, "en", "2027-02-07T20:00:00+03:00");         // evening before Ramadan
     ok(await page.getAttribute("#f-date", "min") === "2027-02-07", `${name}: on 7 Feb 20:00 (outside Ramadan) the calendar starts today`);
-    ok(await page.evaluate(() => Pricing.notice(AJ.cat().settings, "", "", AJ.nowAmman()).first) === "2027-02-08 00:00", `${name}: earliest available time is the first day of Ramadan, 00:00`);
+    ok(await page.evaluate(() => Pricing.notice(AJ.cat().settings, "", "", AJ.nowAmman()).first) === "2027-02-08 12:00", `${name}: earliest available time is the first day of Ramadan at 12:00 noon`);
     ok(await page.locator("#dnotice").innerText() === RAM, `${name}: before a date is chosen, the rule of the earliest bookable date is shown`);
     await fill(page, "2027-02-08", "18:00");
     ok(await page.locator('.fld[data-f="time"].bad').count() === 0 && await page.locator("#dnotice").innerText() === RAM, `${name}: case 1 – first iftar (8 Feb 18:00) ordered 7 Feb 20:00 is accepted (3 h rule)`);
@@ -99,15 +99,20 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     ok(await page.locator("#dnotice").innerText() === RAM && (await page.locator('.fld[data-f="time"] .em').innerText()).includes("23:00"), `${name}: last day of Ramadan – 2 h ahead refused, earliest 23:00`);
     await fill(page, "2027-03-09", "23:00");
     ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: last day of Ramadan – 3 h ahead accepted`);
-    await fill(page, "2027-03-10", "10:00");
+    await fill(page, "2027-03-10", "13:00");
     ok(await page.locator("#dnotice").innerText() === NORM, `${name}: choosing a date after Ramadan switches the notice to 24 hours`);
     const em = await page.locator('.fld[data-f="time"] .em').innerText();
-    ok(await page.locator('.fld[data-f="time"].bad').count() === 1 && em.includes("20:00") && em.includes("March 10"), `${name}: case 2 – 10 Mar 10:00 ordered 9 Mar 20:00 is refused, earliest 10 Mar 20:00: ${em}`);
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 1 && em.includes("20:00") && em.includes("March 10"), `${name}: case 2 – 10 Mar 13:00 ordered 9 Mar 20:00 is refused, earliest 10 Mar 20:00: ${em}`);
     await fill(page, "2027-03-10", "20:00");
     ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: case 2 – 24 h ahead accepted`);
     await ctx.close();
     ({ ctx, page } = await checkout(prof, "en", "2027-03-09T21:00:00+03:00"));
-    ok(await page.getAttribute("#f-date", "min") === "2027-03-10" && await page.locator("#dnotice").innerText() === NORM, `${name}: after 21:00 on the last Ramadan day the calendar starts the next day with the 24 h rule`);
+    ok(await page.getAttribute("#f-date", "min") === "2027-03-10" && await page.locator("#dnotice").innerText() === RAM, `${name}: after 21:00 on the last Ramadan day the calendar starts the next day (its first hours are still the Ramadan night)`);
+    await fill(page, "2027-03-10", "00:00");
+    ok(await page.locator(".fld.bad").count() === 0, `${name}: 00:00 after the last Ramadan day is accepted (3 h, within Ramadan night hours)`);
+    await fill(page, "2027-03-10", "03:30");
+    const eh = await page.locator('.fld[data-f="time"] .em').innerText();
+    ok(eh.includes("outside our delivery hours") && eh.includes("March 10 at 21:00") && await page.locator("#dnotice").innerText() === NORM, `${name}: 03:30 is outside delivery hours, suggests 10 Mar 21:00 (24 h, inside hours): ${eh}`);
     await ctx.close();
   }
   serverAt("2027-03-09T20:00:00+03:00");
@@ -127,7 +132,8 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     const { ctx, page } = await checkout(PROFILES[2][1], l, "2027-02-10T15:00:00+03:00");
     const t = await page.locator("#dnotice").innerText();
     ok((l === "ar" ? t.includes("ثلاث ساعات") : t.includes("3")) && !t.includes("{") && !/During Ramadan/.test(t), `${l}: Ramadan notice translated – ${t}`);
-    if (l === "ar") ok(t === "خلال شهر رمضان، نستقبل طلبات التوصيل في نفس اليوم، بشرط تقديم الطلب قبل موعد التوصيل بثلاث ساعات على الأقل.", "ar: Ramadan notice exactly as requested");
+    if (l === "ar") ok(t === "خلال شهر رمضان، نستقبل طلبات التوصيل في نفس اليوم، بشرط تقديم الطلب قبل موعد التوصيل بثلاث ساعات على الأقل. خلال شهر رمضان نوصّل طلباتكم من الساعة 12 ظهراً حتى الساعة 3 فجراً.", "ar: Ramadan notice exactly as requested, with Ramadan delivery hours");
+    ok(!t.includes("{") && t.length > 60, `${l}: Ramadan delivery hours shown – ${t}`);
     await ctx.close();
   }
 
@@ -163,11 +169,11 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     const box = page.locator("#sameday .sday");
     ok(await box.count() === 1 && (await box.innerText()).includes(ui["sameday.msg"].en) && (await box.innerText()).includes(ui["sameday.thanks"].en), `${name}: same-day apology shown outside Ramadan`);
     ok(await page.getAttribute("#sdCall", "href") === "tel:+962797735820" && (await page.locator("#sdCall").innerText()).includes("+962 7 9773 5820"), `${name}: option 1 calls the configured business number`);
-    ok((await page.locator("#sdMove").innerText()).includes("Thursday, January 21 at 08:00"), `${name}: option 2 offers the earliest available time (21 Jan 08:00)`);
+    ok((await page.locator("#sdMove").innerText()).includes("Thursday, January 21 at 12:00"), `${name}: option 2 offers the earliest available time inside delivery hours (21 Jan 12:00 noon)`);
     ok(await page.locator('.fld[data-f="date"].bad').count() === 1 && await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: date highlighted, no confusing time error`);
     await page.click("#sdMove"); await page.waitForTimeout(150);
-    ok(await page.inputValue("#f-date") === "2027-01-21" && await page.inputValue("#f-time") === "08:00", `${name}: option 2 moves the delivery to 21 Jan 08:00`);
-    ok((await page.locator("#sameday .ok").innerText()).includes("Your delivery is now set for Thursday, January 21 at 08:00") && await page.locator(".fld.bad").count() === 0, `${name}: confirmation shown, no errors left`);
+    ok(await page.inputValue("#f-date") === "2027-01-21" && await page.inputValue("#f-time") === "12:00", `${name}: option 2 moves the delivery to 21 Jan 12:00 noon`);
+    ok((await page.locator("#sameday .ok").innerText()).includes("Your delivery is now set for Thursday, January 21 at 12:00") && await page.locator(".fld.bad").count() === 0, `${name}: confirmation shown, no errors left`);
     ok(await page.locator("#dnotice").innerText() === NORM, `${name}: 24-hour notice for the new date`);
     await fill(page, "2027-01-20", "23:00");
     await page.fill("#f-name", "Same Day"); await page.fill("#f-phone", "0791234567"); await page.fill("#f-neighborhood", "Abdoun"); await page.fill("#f-address", "Street 5, Building 7");
@@ -175,7 +181,7 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     await page.click("#send"); await page.waitForTimeout(300);
     ok(g.ctx.readTable_("Orders").length === before && await page.locator("#sameday .sday").count() === 1, `${name}: submitting a same-day order is blocked in the browser`);
     await fill(page, "2027-01-21", "07:55");
-    ok(await page.locator("#sameday .sday").count() === 0 && (await page.locator('.fld[data-f="time"] .em').innerText()).includes("08:00"), `${name}: tomorrow under 24 h → normal too-soon message (earliest 08:00)`);
+    ok(await page.locator("#sameday .sday").count() === 0 && (await page.locator('.fld[data-f="time"] .em').innerText()).includes("outside our delivery hours") && (await page.locator('.fld[data-f="time"] .em').innerText()).includes("12:00"), `${name}: tomorrow 07:55 → outside delivery hours, earliest 12:00 noon`);
     await ctx.close();
   }
   for (const l of LANGS) {
@@ -187,6 +193,9 @@ const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "ا�
     await page.click("#sdMove"); await page.waitForTimeout(100);
     const okTxt = await page.locator("#sameday").innerText();
     ok(okTxt.length > 20 && !/\{|notice\./.test(okTxt) && (l === "en" || !okTxt.includes("Your delivery")), `${l}: confirmation – ${okTxt}`);
+    await fill(page, "2027-01-22", "10:00");
+    const he = await page.locator('.fld[data-f="time"] .em').innerText(), dn = await page.locator("#dnotice").innerText();
+    ok(he.startsWith(ui["err.hours"][l].split("{earliest}")[0]) && he.includes("12:00") && !he.includes("{") && dn.includes(ui["hours.normal"][l]), `${l}: outside-hours message and delivery hours – ${he}`);
     await ctx.close();
   }
   serverAt("2027-01-20T08:00:00+03:00");

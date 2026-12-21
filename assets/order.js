@@ -339,10 +339,10 @@
   const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
   const AR_N = { 3: "ثلاث", 4: "أربع", 5: "خمس", 6: "ست", 7: "سبع", 8: "ثماني", 9: "تسع", 10: "عشر" };
   const arHours = h => h === 1 ? "ساعة واحدة" : h === 2 ? "ساعتين" : AR_N[h] ? AR_N[h] + " ساعات" : A.num(h) + " ساعة";
-  const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours), hoursAr: arHours(r.hours) });
+  const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours), hoursAr: arHours(r.hours) }) + " " + t(r.ramadan ? "hours.ramadan" : "hours.normal");
   /* outside Ramadan, a delivery today is never possible (24 h notice): apologise and offer the two options */
-  const isSameDay = date => !!date && date === A.todayAmman() && !rule(date).ramadan;
-  const minDate = () => { const today = A.todayAmman(); return rule(today).ramadan ? rule().earliestDate : today; };
+  const isSameDay = date => !!date && rule(date).sameDay;
+  const minDate = () => { const today = A.todayAmman(); return rule(today).sameDay ? today : rule().earliestDate; };
   function telHref() { const p = String((C().settings.business || {}).phone || "").replace(/[^\d+]/g, ""); return p.replace(/\D/g, "").length >= 7 ? "tel:" + p : ""; }
   function paintSameDay(r) {
     const box = $("#sameday"), de = document.querySelector('.fld[data-f="date"]'), em = de && de.querySelector(".em");
@@ -375,7 +375,7 @@
     catch (e) { return s; }
   }
   function setNoticeMsg(r) {
-    noticeMsg = r ? t("err.notice", { earliest: whenText(r.earliest) }) : "";
+    noticeMsg = r ? t((r.reason || r.field) === "hours" ? "err.hours" : "err.notice", { earliest: whenText(r.earliest) }) : "";
     const em = document.querySelector('.fld[data-f="time"] .em'); if (em) em.textContent = noticeMsg || t("err.time");
   }
   function paintNotice(r) { r = r || rule(form.date, form.time); const n = $("#dnotice"); if (n) n.textContent = noticeFor(r); const d = $("#f-date"); if (d) d.min = minDate(); }
@@ -388,7 +388,7 @@
     if (!form.date || !form.time) { setNoticeMsg(null); if (!fieldErr.time) fe.classList.remove("bad"); return; }
     const r = rule(form.date, form.time);
     if (r.ok) { setNoticeMsg(null); fieldErr.time = false; fe.classList.remove("bad"); }
-    else if (r.field === "notice") { setNoticeMsg(r); fieldErr.time = true; fe.classList.add("bad"); }
+    else if (r.field === "notice" || r.field === "hours") { setNoticeMsg(r); fieldErr.time = true; fe.classList.add("bad"); }
   }
   function validate() {
     const f = form, e = {}, np = s => Pricing.normPhone(s || "");
