@@ -99,7 +99,7 @@
         <div><table class="tb">${q.lines.map(l => `<tr><td>${E(l.qty)} × ${E(en(l.name))} – ${E(en(l.size))}</td><td style="text-align:end">${money(l.total)}</td></tr>`).join("")}
           <tr><td>Subtotal</td><td style="text-align:end">${money(q.subtotal)}</td></tr>
           ${q.discount ? `<tr><td>Code ${E(q.discount.code)}</td><td style="text-align:end">−${money(q.discount.amount)}</td></tr>` : ""}
-          <tr><td>Delivery</td><td style="text-align:end">${d.free ? "Free" : d.tbc ? "To be confirmed" : money(d.fee)}</td></tr>
+          <tr><td>Delivery</td><td style="text-align:end">${d.free ? (d.reason === "promo" ? "Free (opening promotion)" : "Free") : d.tbc ? "To be confirmed" : money(d.fee)}</td></tr>
           <tr><td><b>Total</b></td><td style="text-align:end"><b>${money(q.total)}</b></td></tr></table></div>
         <div class="kv"><div><b>Status</b><select data-status="${E(o.ref)}">${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${ST[s]}</option>`).join("")}</select></div>
           <div><b>Email</b>${E(o.emailStatus || "—")}</div><div><b>WhatsApp alert</b>${E(o.whatsappStatus || "—")}</div>
@@ -391,10 +391,10 @@
           <label>Notice during Ramadan (hours) <input class="in2" id="rnh" type="number" min="0" max="720" value="${E(o.ramadanNoticeHours != null && o.ramadanNoticeHours !== "" ? o.ramadanNoticeHours : 3)}" style="width:80px"></label></div>
         <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies to deliveries dated from the start date to the end date, both included; all other delivery dates need the normal notice. Saved with the Save button above.</p></div>
       <div class="card2"><h2>Delivery areas &amp; fees <span class="sp"></span><button class="bt l" id="addA">+ Area</button></h2>
-        <div class="scrollx"><table class="tb"><tr><th>Area</th><th>Fee (JOD)</th><th>Free above (JOD)</th><th>Active</th><th></th></tr>
+        <div class="scrollx"><table class="tb"><tr><th>Area</th><th>Fee (JOD)</th><th>Free above (JOD)</th><th>Opening promo</th><th>Active</th><th></th></tr>
         ${del.areas.map((a, i) => `<tr><td><b>${E(en(a.name))}</b><div class="muted">${E(a.id)}</div></td><td>${a.fee == null || a.fee === "" ? `<i class="muted">confirmed by phone</i>` : E(a.fee)}</td>
-          <td>${a.freeOver == null || a.freeOver === "" ? "—" : "&gt; " + E(a.freeOver)}</td><td>${a.active !== false ? "✓" : "—"}</td><td style="text-align:end"><button class="bt l" data-area="${i}">Edit</button></td></tr>`).join("")}</table></div>
-        <p class="muted" style="margin-top:6px">Free delivery applies when the order total after discount is <b>above</b> the amount (e.g. JOD 300.001 or more). Leave the fee empty where it is confirmed by phone.</p></div>
+          <td>${a.freeOver == null || a.freeOver === "" ? "—" : "&gt; " + E(a.freeOver)}</td><td>${a.promoFree === true && a.fee != null && a.fee !== "" ? `<b style="color:#2f6b3a">ON – free delivery</b>` : "—"}</td><td>${a.active !== false ? "✓" : "—"}</td><td style="text-align:end"><button class="bt l" data-area="${i}">Edit</button></td></tr>`).join("")}</table></div>
+        <p class="muted" style="margin-top:6px">Free delivery applies when the order total after discount is <b>above</b> the amount (e.g. JOD 300.001 or more). Leave the fee empty where it is confirmed by phone.<br><b>Opening promotion:</b> click <b>Edit</b> on an area and tick “Opening promotion”. While it is on, that area's delivery is charged JOD 0 and customers see the saved fee crossed out with FREE; the saved fee stays unchanged and applies again as soon as you untick it. It needs a saved fee, so it cannot be used for areas confirmed by phone.</p></div>
       <div class="card2"><h2>Charity meals</h2><div class="row2">Minimum meals per order (any combination): <input class="in2" id="cmin" type="number" min="0" value="${E(charity ? charity.minQty : "")}" style="width:90px"><button class="bt" id="saveC" ${charity ? "" : "disabled"}>Save</button></div></div>
       <div class="card2"><h2>Ramadan gift</h2><div class="row2"><label class="sw"><input type="checkbox" id="gen" ${g.enabled ? "checked" : ""}> Offer the gift</label>
         <label>For orders above JOD <input class="in2" id="gth" type="number" value="${E(g.threshold)}" style="width:90px"></label><span class="sp"></span><button class="bt l" id="editG">Edit gift texts &amp; options</button><button class="bt" id="saveG">Save</button></div>
@@ -417,13 +417,14 @@
     $("#saveB").onclick = run(e => { const nb = Object.assign({}, b); document.querySelectorAll("[data-b]").forEach(i => nb[i.dataset.b] = i.value.trim()); return saveSet("business", nb, e.target); });
     $("#test").onclick = run(async e => { const r = await api("testNotify", {}, e.target); $("#testr").innerHTML = `<div class="${/FAILED/.test(JSON.stringify(r.result)) ? "err2" : "ok2"}">Email: ${E(r.result.email)}<br>WhatsApp: ${E(r.result.whatsapp)}</div>`; });
     const areaF = [{ k: "id", label: "ID" }, { k: "fee", label: "Delivery fee JOD (empty = confirmed by phone)", type: "number", step: "0.001" }, { k: "freeOver", label: "Free delivery above JOD (empty = never)", type: "number", step: "0.001" },
-      { k: "active", label: "Active", type: "bool", on: "Offer this area" }, { k: "name", label: "Area name", type: "i18n" }];
+      { k: "promoFree", label: "Opening promotion", type: "bool", on: "Free delivery in this area (the fee above stays saved)" }, { k: "active", label: "Active", type: "bool", on: "Offer this area" }, { k: "name", label: "Area name", type: "i18n" }];
+    const promoCheck = r => { if (r.promoFree && r.fee == null) throw new Error("The opening promotion needs a saved delivery fee for this area"); };
     const saveAreas = async (areas) => { const v = Object.assign({}, del, { areas }); await saveSet("delivery", v); settings(); };
     $("#body").onclick = run(async e => {
       const bt = e.target.closest("[data-area]");
-      if (bt) { const i = Number(bt.dataset.area); modal("Delivery area", areaF, del.areas[i], async r => { r.fee = r.fee === "" ? null : r.fee; r.freeOver = r.freeOver === "" ? null : r.freeOver; const a = del.areas.slice(); a[i] = r; await saveAreas(a); },
+      if (bt) { const i = Number(bt.dataset.area); modal("Delivery area", areaF, del.areas[i], async r => { r.fee = r.fee === "" ? null : r.fee; r.freeOver = r.freeOver === "" ? null : r.freeOver; promoCheck(r); const a = del.areas.slice(); a[i] = r; await saveAreas(a); },
         `<button class="bt r" id="delA">Delete area</button>`); $("#delA").onclick = run(async () => { if (!confirm("Delete this area?")) return; const a = del.areas.slice(); a.splice(i, 1); $(".modal").remove(); await saveAreas(a); }); }
-      if (e.target.id === "addA") modal("New delivery area", areaF, { active: true, name: {} }, async r => { r.id = slug(r.id || en(r.name)); if (!r.id) throw new Error("Enter a name"); r.fee = r.fee === "" ? null : r.fee; r.freeOver = r.freeOver === "" ? null : r.freeOver; await saveAreas(del.areas.concat([r])); });
+      if (e.target.id === "addA") modal("New delivery area", areaF, { active: true, name: {} }, async r => { r.id = slug(r.id || en(r.name)); if (!r.id) throw new Error("Enter a name"); r.fee = r.fee === "" ? null : r.fee; r.freeOver = r.freeOver === "" ? null : r.freeOver; promoCheck(r); await saveAreas(del.areas.concat([r])); });
       if (e.target.id === "editG") {
         const flds = [{ k: "title", label: "Title", type: "i18n" }, { k: "lead", label: "Lead – {amount} is replaced by the threshold", type: "i18n", long: true }, { k: "closing", label: "Closing line", type: "i18n" }];
         (g.options || []).forEach((op, i) => flds.push({ k: "o" + i + "label", label: `Option ${i + 1} – label`, type: "i18n" }, { k: "o" + i + "title", label: `Option ${i + 1} – title`, type: "i18n" }, { k: "o" + i + "text", label: `Option ${i + 1} – text`, type: "i18n", long: true }, { k: "o" + i + "image", label: `Option ${i + 1} – photo`, type: "image" }));

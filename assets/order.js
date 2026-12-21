@@ -221,14 +221,16 @@
   }
   function totalsHtml(q, opts = {}) {
     const S = C().settings, ar = areas().find(a => a.id === area), d = q.delivery;
-    const delTxt = d.free ? t("order.free") : d.tbc ? t("order.tbc") : A.money(d.fee);
+    const delHtml = d.free && d.reason === "promo" ? `<s class="was"><bdi>${E(A.money(d.regular))}</bdi></s> <b class="freeTag">${E(t("order.free").toLocaleUpperCase(A.lang()))}</b>`
+      : E(d.free ? t("order.free") : d.tbc ? t("order.tbc") : A.money(d.fee));
     let h = `<div class="tot"><div class="s"><span>${E(t("order.subtotal"))}</span><span>${money(q.subtotal)}</span></div>`;
     if (q.discount && q.discount.amount > 0) h += `<div class="disc"><span>${E(t("order.discount"))} (${E(q.discount.code)})</span><span>−${money(q.discount.amount)}</span></div>
       <div class="s"><span>${E(t("order.afterDiscount"))}</span><span>${money(q.afterDiscount)}</span></div>`;
-    h += `<div class="s"><span>${E(t("order.delivery"))}${ar ? " · " + E(A.tr(ar.name)) : ""}</span><span><bdi>${E(delTxt)}</bdi></span></div>
+    h += `<div class="s"><span>${E(t("order.delivery"))}${ar ? " · " + E(A.tr(ar.name)) : ""}</span><span><bdi>${delHtml}</bdi></span></div>
       <div class="grand"><span>${E(t("order.total"))}</span><span>${money(q.total)}</span></div></div>`;
     if (q.lines.length) {
-      if (d.free && d.reason === "code") h += `<div class="hint2 ok">${E(t("order.freeByCode"))}</div>`;
+      if (d.free && d.reason === "promo") h += `<div class="hint2 ok promoDel">${E(t("delivery.promo"))}</div>`;
+      else if (d.free && d.reason === "code") h += `<div class="hint2 ok">${E(t("order.freeByCode"))}</div>`;
       else if (d.free) h += `<div class="hint2 ok">${E(t("order.freeEarned", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver) }))}</div>`;
       else if (d.freeOver != null) h += `<div class="hint2">${E(t("order.freeHint", { area: A.tr(ar && ar.name), amount: A.num(d.freeOver), left: A.num(Math.max(d.left, 0.001)) }))}</div>`;
       const g = S.gift;

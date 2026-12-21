@@ -131,11 +131,14 @@ var Pricing = (function () {
     var area = null;
     for (var i = 0; i < areas.length; i++) if (areas[i].id === req.area && bool(areas[i].active === undefined ? true : areas[i].active)) area = areas[i];
     if (!area && !req.area) area = areas[0] || null;
-    var del = { area: area ? area.id : null, fee: 0, tbc: false, free: false, reason: null, freeOver: null, left: null };
+    var del = { area: area ? area.id : null, fee: 0, tbc: false, free: false, reason: null, freeOver: null, left: null, regular: null };
     if (area) {
       var known = area.fee !== null && area.fee !== "" && area.fee !== undefined;
       del.freeOver = (area.freeOver === null || area.freeOver === "" || area.freeOver === undefined) ? null : Number(area.freeOver);
-      if (freeByCode) { del.free = true; del.reason = "code"; }
+      /* opening promotion: free delivery in an area with a saved fee; the fee itself stays saved
+         (shown crossed out) and applies again as soon as the promotion is switched off */
+      if (known && bool(area.promoFree)) { del.free = true; del.reason = "promo"; del.regular = Number(area.fee); }
+      else if (freeByCode) { del.free = true; del.reason = "code"; }
       else if (del.freeOver !== null && after > fils(del.freeOver)) { del.free = true; del.reason = "threshold"; }
       else if (!known) { del.tbc = true; }
       else del.fee = Number(area.fee);

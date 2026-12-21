@@ -108,7 +108,7 @@
     html.push(`<footer class="contactsec dark" id="order"><div class="bgp"><img src="${W("dates-lantern")}" alt="" loading="lazy"></div><div class="wrap">
         <img class="logo" src="${LOGO}" alt="Al Jalilah" loading="lazy">
         <h2>${E(t("contact.headline"))}</h2>
-        <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${E(l)}</div>`).join("")}</div>
+        <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${l}</div>`).join("")}</div>
         <div class="ordercta" style="margin:0 auto 40px"><p>${E(t("menu.orderCta"))}</p>${orderBtn()}</div>
         <div class="ctat">${E(t("contact.cta"))}</div>${J.contactLines({ links: true })}
         <div class="foot">${orderBtn()}<button class="btn" id="share" type="button">${E(t("btn.share"))}</button>${dlBtn()}</div>

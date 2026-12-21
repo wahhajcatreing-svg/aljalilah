@@ -20,6 +20,8 @@ html:lang(ar) [dir=rtl] .hero .rm{margin-left:0}
 bdi, .ltr{unicode-bidi:isolate;direction:ltr}
 .del .v{white-space:normal;text-wrap:balance}
 .del .v + .v{font-size:clamp(12px,3.2vw,16px);color:var(--gold3);margin-top:8px}
+.del .v s.was{opacity:.6;font-weight:400}
+.del .v b.free{font-weight:600;color:var(--gold)}
 
 /* ---------- nav: categories + language + order ---------- */
 nav.cats .bar{display:flex;align-items:center;max-width:1120px;margin:0 auto}

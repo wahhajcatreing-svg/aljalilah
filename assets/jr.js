@@ -89,12 +89,20 @@
     return out.length ? `<ul class="contact">${out.join("")}</ul>` : "";
   }
 
+  const promoFree = a => a.promoFree === true || a.promoFree === "TRUE" || a.promoFree === "true";
   function deliveryLines() {
-    const areas = (A.cat().settings.delivery.areas || []).filter(a => a.active !== false && a.fee != null);
-    const out = [];
+    /* returns escaped HTML lines; during the opening promotion the area's saved fee is shown crossed out, then FREE */
+    const areas = (A.cat().settings.delivery.areas || []).filter(a => a.active !== false && a.fee != null && a.fee !== "");
+    const X = A.esc, out = [];
     areas.forEach(a => {
-      out.push(A.t("delivery.line", { area: A.tr(a.name), fee: price(a.fee) }));
-      if (a.freeOver != null) out.push(A.t("delivery.freeLine", { area: A.tr(a.name), amount: price(a.freeOver) }));
+      if (promoFree(a)) {
+        out.push(X(A.t("delivery.promoLine", { area: A.tr(a.name), was: "\u0001", free: "\u0002" }))
+          .replace("\u0001", `<s class="was"><bdi>${X(A.money(a.fee))}</bdi></s>`).replace("\u0002", `<b class="free">${X(upper(A.t("order.free")))}</b>`));
+        out.push(X(A.t("delivery.promo")));
+        return;
+      }
+      out.push(X(A.t("delivery.line", { area: A.tr(a.name), fee: price(a.fee) })));
+      if (a.freeOver != null && a.freeOver !== "") out.push(X(A.t("delivery.freeLine", { area: A.tr(a.name), amount: price(a.freeOver) })));
     });
     return out;
   }

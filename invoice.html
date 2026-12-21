@@ -45,6 +45,7 @@ table.it .num{text-align:end;white-space:nowrap}
 .tt{margin-inline-start:auto;width:min(100%,330px);margin-top:12px;border-collapse:collapse}
 .tt td{padding:5px 6px;vertical-align:top}
 .tt .sub{display:block;font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:2px}
+.tt .was{color:var(--muted);font-weight:400;margin-inline-end:4px}
 .tt td:last-child{text-align:end;white-space:nowrap}
 .tt .g td{border-top:1px solid var(--gold);font-size:17px;font-weight:500;padding-top:9px}
 .tt .d td{color:#2f6b3a}
@@ -74,6 +75,7 @@ html:lang(ar) .ft .ty{font-style:normal}
     const one = !o.invoiceNo || o.invoiceNo === o.ref;                // new orders: one number (YYMMDDNN)
     const X = v => `<bdi>${E(v)}</bdi>`;
     const delTxt = d.free ? ui("order.free") : d.tbc ? ui("order.tbc") : `JOD ${Number(d.fee).toFixed(3)}`;
+    const promo = d.free && d.reason === "promo" && d.regular != null;   // opening promotion: regular fee crossed out, JOD 0 charged
     const status = ui("status." + (o.status || "new"));
     document.getElementById("doc").innerHTML = `<div class="sheet">
       <div class="hd"><div><img src="assets/al-jalilah-logo-gold.png" alt="Al Jalilah"><div class="bn">AL JALILAH – ARABIAN HOSPITALITY</div></div>
@@ -90,7 +92,7 @@ html:lang(ar) .ft .ty{font-style:normal}
       </tbody></table>
       <table class="tt"><tr><td>${E(ui("order.subtotal"))}</td><td>${M(q.subtotal)}</td></tr>
         ${q.discount && q.discount.amount > 0 ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>−${M(q.discount.amount)}</td></tr><tr><td>${E(ui("order.afterDiscount"))}</td><td>${M(q.afterDiscount)}</td></tr>` : (q.discount ? `<tr class="d"><td>${E(ui("inv.discountCode", { code: q.discount.code }))}</td><td>${E(ui("order.freeByCode"))}</td></tr>` : "")}
-        <tr><td>${E(ui("order.delivery"))}${d.free && d.reason === "threshold" ? `<span class="sub">${E(ui("order.freeEarned", { area: A.tr(c.areaName) || c.area, amount: A.num(d.freeOver) })).replace(/JOD (\d)/g, "JOD\u00A0$1").replace(/(\d) د\.أ/g, "$1\u00A0د.أ")}</span>` : ""}</td><td><bdi>${E(delTxt)}</bdi></td></tr>
+        <tr><td>${E(ui("order.delivery"))}${promo ? `<span class="sub">${E(ui("delivery.promo"))}</span>` : ""}${d.free && d.reason === "threshold" ? `<span class="sub">${E(ui("order.freeEarned", { area: A.tr(c.areaName) || c.area, amount: A.num(d.freeOver) })).replace(/JOD (\d)/g, "JOD\u00A0$1").replace(/(\d) د\.أ/g, "$1\u00A0د.أ")}</span>` : ""}</td><td><bdi>${promo ? `<s class="was">JOD ${Number(d.regular).toFixed(3)}</s> ` : ""}${E(promo ? delTxt.toLocaleUpperCase(A.lang()) : delTxt)}</bdi></td></tr>
         <tr class="g"><td>${E(ui("inv.totalDue"))}</td><td>${M(q.total)}</td></tr></table>
       ${o.gift ? `<div class="gift"><b>${E(ui("inv.gift"))}</b>${E(A.tr(o.gift.title))} – ${E(A.tr(o.gift.text))}</div>` : ""}
       ${q.lines.some(l => l.weightRange) ? `<div class="wn">${E(ui("order.weightNote"))}</div>` : ""}

@@ -247,6 +247,8 @@ html:lang(ar) .intro,html:lang(ar) .p-cover .rm .k,html:lang(ar) .opt .x,html:la
 html:lang(ar) .ttl{line-height:1.25}
 .del .v + .v{font-size:9.5pt;margin-top:2mm;color:var(--gold3)}
 .del .v{white-space:normal!important}
+.del .v s.was{opacity:.6}
+.del .v b.free{font-weight:600;color:var(--gold)}
 bdi{unicode-bidi:isolate}
 .minnote{text-align:center;margin-top:4mm;font-family:var(--sans);font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
 html:lang(ar) .minnote{letter-spacing:0}

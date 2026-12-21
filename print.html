@@ -102,7 +102,7 @@
     /* 12 · CLOSING · DELIVERY · CONTACT */
     page("dark p-close", `<div class="ph"><img src="${W("dates-lantern")}" alt=""></div><div class="logo"><img src="${LOGO}" alt="Al Jalilah"></div>
       <div class="h"><div class="t">${E(t("contact.headline"))}</div>${J.rule()}</div>
-      <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${E(l)}</div>`).join("")}</div>
+      <div class="del"><div class="k">${E(t("delivery.title"))}</div>${J.deliveryLines().map(l => `<div class="v">${l}</div>`).join("")}</div>
       <div class="cta"><div class="t">${E(t("contact.cta"))}</div>${J.contactLines()}</div><div class="fine">${cur}</div>`);
 
     document.title = `Al Jalilah – ${t("brand.menuTitle")} (${A.lang().toUpperCase()})`;
