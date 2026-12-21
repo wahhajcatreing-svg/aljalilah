@@ -159,5 +159,39 @@ var Pricing = (function () {
     };
   }
 
-  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError };
+  /* Advance-notice rule for the requested delivery time. All times are Jordan wall-clock
+     times ("YYYY-MM-DD" + "HH:mm", Asia/Amman). The rule depends on whether Ramadan has
+     started: settings.ordering.ramadanStart … ramadanEnd (inclusive, set in the dashboard).
+     Outside Ramadan → noticeHours (default 24); during Ramadan → ramadanNoticeHours (default 3).
+     nowAmman: "YYYY-MM-DD HH:mm" in Jordan time. graceMin: extra minutes allowed (server only). */
+  function wall(d, t) {
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")), tm = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(t || ""));
+    if (!dm || !tm || +tm[1] > 23 || +tm[2] > 59) return null;
+    var ms = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +tm[1], +tm[2]), x = new Date(ms);
+    if (x.getUTCDate() !== +dm[3] || x.getUTCMonth() !== +dm[2] - 1) return null;   // e.g. 2027-02-30
+    return ms / 60000;
+  }
+  function wallStr(min) {
+    var x = new Date(min * 60000), p = function (n) { return ("0" + n).slice(-2); };
+    return x.getUTCFullYear() + "-" + p(x.getUTCMonth() + 1) + "-" + p(x.getUTCDate()) + " " + p(x.getUTCHours()) + ":" + p(x.getUTCMinutes());
+  }
+  function hoursOr(v, d) { var n = Number(v); return v !== "" && v !== null && v !== undefined && isFinite(n) && n >= 0 && n <= 720 ? n : d; }
+  function noticeRule(settings, nowAmman) {
+    var o = (settings && settings.ordering) || {}, today = String(nowAmman || "").slice(0, 10), ymd = /^\d{4}-\d{2}-\d{2}$/;
+    var ramadan = ymd.test(o.ramadanStart || "") && ymd.test(o.ramadanEnd || "") && today >= o.ramadanStart && today <= o.ramadanEnd;
+    return { ramadan: ramadan, hours: ramadan ? hoursOr(o.ramadanNoticeHours, 3) : hoursOr(o.noticeHours, 24) };
+  }
+  function notice(settings, date, time, nowAmman, graceMin) {
+    var r = noticeRule(settings, nowAmman), now = wall(String(nowAmman).slice(0, 10), String(nowAmman).slice(11, 16));
+    var first = Math.ceil((now + r.hours * 60) / 5) * 5;                  // earliest accepted, rounded up to 5 minutes
+    r.earliest = wallStr(first); r.earliestDate = r.earliest.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || wall(date, "00:00") === null) { r.ok = false; r.field = "date"; return r; }
+    var want = wall(date, time);
+    if (want === null) { r.ok = false; r.field = "time"; return r; }
+    r.ok = want >= now + r.hours * 60 - (graceMin || 0);
+    if (!r.ok) r.field = "notice";
+    return r;
+  }
+
+  return { quote: quote, discountError: discountError, normPhone: normPhone, fils: fils, jod: jod, qtyError: qtyError, notice: notice, noticeRule: noticeRule };
 })();

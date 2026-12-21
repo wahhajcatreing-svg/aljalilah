@@ -6,6 +6,7 @@
   const SS = { get(k, d) { try { const v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }, del(k) { try { sessionStorage.removeItem(k); } catch (e) { } } };
   const sel = {}, pend = {};
+  let noticeMsg = "";
   let view = "shop", code = SS.get("aj.code", ""), promoMsg = null, sq = null, qTimer = null, busy = false, fieldErr = {}, formErr = "", giftChoice = SS.get("aj.gift", "");
   let form = SS.get("aj.form", {});
   let area = A.LS.get("aj.area", "");
@@ -271,7 +272,7 @@
   }
   function fld(name, type, opts = {}) {
     const v = form[name] || (name === "area" ? area : "");
-    const lab = `<label for="f-${name}">${E(t("f." + name))}</label>`, em = `<div class="em">${E(t("err." + name))}</div>`;
+    const lab = `<label for="f-${name}">${E(t(opts.lab || "f." + name))}</label>`, em = `<div class="em">${E(opts.em || t("err." + name))}</div>`;
     let inp;
     if (type === "select") inp = `<select id="f-${name}" name="${name}" required>${areas().map(a => `<option value="${E(a.id)}" ${a.id === v ? "selected" : ""}>${E(A.tr(a.name))}</option>`).join("")}</select>`;
     else if (type === "textarea") inp = `<textarea id="f-${name}" name="${name}" maxlength="${opts.max || 800}" ${opts.req ? "required" : ""}>${E(v)}</textarea>`;
@@ -290,8 +291,9 @@
         ${fld("area", "select", { req: true })}
         ${fld("neighborhood", "text", { req: true, attrs: 'maxlength="80"' })}
         ${fld("address", "textarea", { req: true, full: true, max: 300, hint: t("f.addressHint") })}
-        ${fld("date", "date", { req: true, attrs: `min="${A.todayAmman()}"` })}
-        ${fld("time", "time", {})}
+        ${fld("date", "date", { req: true, attrs: `min="${rule().earliestDate}"` })}
+        ${fld("time", "time", { req: true, lab: "f.timeReq", em: noticeMsg || t("err.time") })}
+        <div class="full hint2" id="dnotice">${E(noticeText())}</div>
         ${fld("notes", "textarea", { full: true, max: 800 })}
         <div class="full" id="giftwrap"></div>
         <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -305,11 +307,13 @@
     f.addEventListener("input", e => { const n = e.target.name; if (!n || n === "website" || n === "gift") return; form[n] = e.target.value; SS.set("aj.form", form);
       if (n === "area") { area = e.target.value; A.LS.set("aj.area", area); paintSummary(); }
       if (n === "phone" && code) { requote(); }
-      if (fieldErr[n]) { fieldErr[n] = false; const fe = e.target.closest(".fld"); if (fe) fe.classList.remove("bad"); } });
+      if (fieldErr[n]) { fieldErr[n] = false; const fe = e.target.closest(".fld"); if (fe) fe.classList.remove("bad"); }
+      if (n === "date" || n === "time") liveNotice(); });
     f.addEventListener("change", e => { if (e.target.name === "gift") { giftChoice = e.target.value; SS.set("aj.gift", giftChoice); fieldErr.gift = false; const ge = $("#gifterr"); if (ge) ge.style.display = "none"; paintSummary(); } });
     f.addEventListener("submit", e => { e.preventDefault(); submit(); });
     $("#backShop").onclick = e => { e.preventDefault(); history.back(); };
     if (code) requote(true);
+    if (form.date && form.time) liveNotice();
   }
   function paintSummary() {
     const s = $("#sum"); if (!s) return;
@@ -330,6 +334,29 @@
       } else { gw.dataset.on = ""; gw.innerHTML = `<div class="hint2">${E(t("gift.hint", { amount: A.num(q.gift.threshold), left: A.num(Math.max(q.gift.left, 0.001)) }))}</div>`; if (giftChoice) { giftChoice = ""; SS.del("aj.gift"); } }
     }
   }
+  /* ---------------- advance notice (24 h, or 3 h during Ramadan) ---------------- */
+  const rule = (date, time) => Pricing.notice(C().settings, date || "", time || "", A.nowAmman());
+  const noticeFor = r => t(r.ramadan ? "notice.ramadan" : "notice.normal", { hours: A.num(r.hours) });
+  const noticeText = () => noticeFor(rule());
+  function whenText(s) {          // "YYYY-MM-DD HH:mm" (Jordan time) → localised date and time
+    const [d, h] = String(s).split(" "), [y, m, dd] = d.split("-").map(Number), [hh, mi] = h.split(":").map(Number);
+    try { return new Intl.DateTimeFormat(A.lang() + "-u-nu-latn", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.UTC(y, m - 1, dd, hh, mi))); }
+    catch (e) { return s; }
+  }
+  function setNoticeMsg(r) {
+    noticeMsg = r ? t("err.notice", { earliest: whenText(r.earliest) }) : "";
+    const em = document.querySelector('.fld[data-f="time"] .em'); if (em) em.textContent = noticeMsg || t("err.time");
+  }
+  function paintNotice(r) { const n = $("#dnotice"); if (n) n.textContent = noticeFor(r || rule()); const d = $("#f-date"); if (d) d.min = (r || rule()).earliestDate; }
+  /* tell the customer straight away when the chosen date and time are too soon */
+  function liveNotice() {
+    paintNotice();
+    const fe = document.querySelector('.fld[data-f="time"]'); if (!fe) return;
+    if (!form.date || !form.time) { setNoticeMsg(null); if (!fieldErr.time) fe.classList.remove("bad"); return; }
+    const r = rule(form.date, form.time);
+    if (r.ok) { setNoticeMsg(null); fieldErr.time = false; fe.classList.remove("bad"); }
+    else if (r.field === "notice") { setNoticeMsg(r); fieldErr.time = true; fe.classList.add("bad"); }
+  }
   function validate() {
     const f = form, e = {}, np = s => Pricing.normPhone(s || "");
     if ((f.name || "").trim().length < 2) e.name = 1;
@@ -339,6 +366,10 @@
     if ((f.neighborhood || "").trim().length < 2) e.neighborhood = 1;
     if ((f.address || "").trim().length < 4) e.address = 1;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || "") || f.date < A.todayAmman()) e.date = 1;
+    const nr = rule(f.date, f.time);
+    if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(f.time || "")) { e.time = 1; setNoticeMsg(null); }
+    else if (!e.date && !nr.ok) { e.time = 1; setNoticeMsg(nr); }
+    else setNoticeMsg(null);
     const q = quote(); if (q.gift.eligible && !giftChoice) e.gift = 1;
     return e;
   }
@@ -381,6 +412,7 @@
     else if (err === "PROMO") { promoMsg = { bad: true, text: promoText(r.promoError, r.discountMin) }; code = ""; SS.del("aj.code"); sq = null; paintSummary(); setFormErr(promoMsg.text); }
     else if (err === "CHANGED" || err === "ITEMS") { A.LS.del("aj.cat"); await A.loadCatalog(); A.pruneCart(); setFormErr(err === "CHANGED" ? t("checkout.changed") : errText(r.quote).join(" ") || t("checkout.changed")); paintSummary(); }
     else if (err === "CLOSED") setFormErr(t("order.closed"));
+    else if (err === "NOTICE") { setNoticeMsg(r); markErrors(["time"]); setFormErr(`${noticeFor(r)} ${noticeMsg}`); paintNotice(Object.assign({ earliestDate: String(r.earliest).slice(0, 10) }, r)); }
     else setFormErr(t("checkout.failed"));
   }
 

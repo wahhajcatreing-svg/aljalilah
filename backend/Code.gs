@@ -162,6 +162,15 @@ function writeSetting_(key, value) {
   for (var r = 1; r < v.length; r++) if (v[r][0] === key) { sh.getRange(r + 1, 2).setValue(JSON.stringify(value)); bump_(); return; }
   sh.appendRow([key, JSON.stringify(value)]); bump_();
 }
+/* Built-in texts for newer features, used until the same key is added to the UI sheet
+   (editing a text in the dashboard → Languages & texts saves it to the sheet). */
+var UI_DEFAULTS_ = {
+  "f.timeReq": { en: "Delivery time", ar: "وقت التوصيل", tr: "Teslimat saati", es: "Hora de entrega", fr: "Heure de livraison", bg: "Час на доставка", ru: "Время доставки", uk: "Час доставки" },
+  "err.time": { en: "Please choose a delivery time.", ar: "يرجى اختيار وقت التوصيل.", tr: "Lütfen bir teslimat saati seçin.", es: "Elija una hora de entrega.", fr: "Choisissez une heure de livraison.", bg: "Изберете час на доставка.", ru: "Выберите время доставки.", uk: "Оберіть час доставки." },
+  "notice.normal": { en: "Please place your order at least {hours} hours before your requested delivery time.", ar: "يرجى تقديم طلبك قبل {hours} ساعة على الأقل من موعد التوصيل المطلوب.", tr: "Lütfen siparişinizi istediğiniz teslimat saatinden en az {hours} saat önce verin.", es: "Haga su pedido con al menos {hours} horas de antelación a la hora de entrega deseada.", fr: "Merci de passer votre commande au moins {hours} heures avant l'heure de livraison souhaitée.", bg: "Моля, направете поръчката си поне {hours} часа преди желания час на доставка.", ru: "Пожалуйста, оформляйте заказ не менее чем за {hours} часа до желаемого времени доставки.", uk: "Будь ласка, оформлюйте замовлення щонайменше за {hours} години до бажаного часу доставки." },
+  "notice.ramadan": { en: "During Ramadan, orders must be placed at least {hours} hours before the requested delivery time.", ar: "خلال شهر رمضان، يجب تقديم الطلب قبل {hours} ساعات على الأقل من موعد التوصيل المطلوب.", tr: "Ramazan boyunca siparişler, istenen teslimat saatinden en az {hours} saat önce verilmelidir.", es: "Durante el Ramadán, los pedidos deben hacerse con al menos {hours} horas de antelación a la hora de entrega.", fr: "Pendant le Ramadan, les commandes doivent être passées au moins {hours} heures avant l'heure de livraison souhaitée.", bg: "По време на Рамазан поръчките трябва да се правят поне {hours} часа преди желания час на доставка.", ru: "Во время Рамадана заказ нужно оформить не менее чем за {hours} часа до желаемого времени доставки.", uk: "Під час Рамадану замовлення потрібно оформити щонайменше за {hours} години до бажаного часу доставки." },
+  "err.notice": { en: "This delivery time is too soon. The earliest time we can accept is {earliest}. Please choose another time.", ar: "موعد التوصيل هذا قريب جداً. أقرب موعد يمكننا قبوله هو {earliest}. يرجى اختيار موعد آخر.", tr: "Bu teslimat saati çok yakın. Kabul edebileceğimiz en erken zaman {earliest}. Lütfen başka bir saat seçin.", es: "Esta hora de entrega es demasiado pronto. Lo más pronto que podemos aceptar es {earliest}. Elija otra hora, por favor.", fr: "Cette heure de livraison est trop proche. Le plus tôt possible est {earliest}. Merci de choisir une autre heure.", bg: "Този час на доставка е твърде скоро. Най-ранният възможен час е {earliest}. Моля, изберете друг час.", ru: "Это время доставки слишком близко. Самое раннее возможное время — {earliest}. Пожалуйста, выберите другое время.", uk: "Цей час доставки занадто близько. Найраніший можливий час — {earliest}. Будь ласка, оберіть інший час." }
+};
 function readUI_() {
   var v = sheet_("UI").getDataRange().getValues(), head = v[0].map(String), ui = {};
   for (var r = 1; r < v.length; r++) {
@@ -170,6 +179,10 @@ function readUI_() {
     for (var c = 1; c < head.length; c++) if (head[c] && v[r][c] !== "") m[head[c]] = String(v[r][c]);
     ui[v[r][0]] = m;
   }
+  Object.keys(UI_DEFAULTS_).forEach(function (k) {
+    var m = ui[k] || (ui[k] = {});
+    Object.keys(UI_DEFAULTS_[k]).forEach(function (l) { if (!m[l]) m[l] = UI_DEFAULTS_[k][l]; });
+  });
   return ui;
 }
 
@@ -249,10 +262,16 @@ function apiOrder_(b) {
   if (hood.length < 2) errs.push("neighborhood");
   if (addr.length < 4) errs.push("address");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today_()) errs.push("date");
+  if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(time)) errs.push("time");
   if (!token || token.length < 12) errs.push("token");
   if (errs.length) return { ok: false, error: "FIELDS", fields: errs };
   var settings = readSettings_();
   if (settings.ordering && settings.ordering.open === false) return { ok: false, error: "CLOSED" };
+  /* minimum advance notice (24 h, or 3 h during Ramadan) – Jordan time, 15 min grace for slow connections */
+  var nt = Pricing.notice(settings, date, time, nowStr_(), 15);
+  if (!nt.ok && !CacheService.getScriptCache().get("tok:" + token)) return nt.field === "notice"
+    ? { ok: false, error: "NOTICE", hours: nt.hours, ramadan: nt.ramadan, earliest: nt.earliest }
+    : { ok: false, error: "FIELDS", fields: [nt.field] };
 
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);

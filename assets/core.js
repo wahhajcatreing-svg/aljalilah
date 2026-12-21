@@ -155,9 +155,14 @@
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Amman", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(x => [x.type, x.value]));
     return `${p.year}-${p.month}-${p.day}`;
   }
+  /* current Jordan wall-clock time "YYYY-MM-DD HH:mm" (used for the advance-notice rule) */
+  function nowAmman() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Amman", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
+  }
 
   applyLang();
   root.AJ = { CFG, API, LS, esc, loadCatalog, cat, live, lang, setLang, languages, langInfo, tr, t, langSwitcher,
     num, money, unitName, per, qtyText, img, cart, cartQty, setQty, addQty, clearCart, pruneCart, onCart,
-    post, get, toast, waLink, pdfUrl, todayAmman };
+    post, get, toast, waLink, pdfUrl, todayAmman, nowAmman };
 })(window);

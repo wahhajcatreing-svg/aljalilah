@@ -16,7 +16,7 @@ let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); 
   // one customer order so the Orders tab has something
   await page.goto(BASE + "/order.html", { waitUntil: "networkidle" });
   const ord = await page.evaluate(() => AJ.post({ action: "order", token: "admin-test-token-1", lang: "fr", items: [{ id: "mansaf-chicken--2-kg", qty: 2 }],
-    customer: { name: "Client Test", phone: "0790000001", area: "amman", neighborhood: "Sweifieh", address: "Rue 1", date: "2099-02-02" } }));
+    customer: { name: "Client Test", phone: "0790000001", area: "amman", neighborhood: "Sweifieh", address: "Rue 1", date: "2099-02-02", time: "19:00" } }));
   ok(ord.ok, "test order placed " + ord.ref);
 
   await page.goto(BASE + "/admin.html", { waitUntil: "networkidle" });

@@ -82,7 +82,7 @@ const api = (body) => fetch(BASE + "/api", { method: "POST", body: JSON.stringif
   await page.click("#send");
   ok(await page.locator(".fld.bad").count() >= 5, "checkout: empty form shows field errors");
   await page.fill("#f-name", "E2E Customer"); await page.fill("#f-phone", "0791234567"); await page.fill("#f-neighborhood", "Abdoun");
-  await page.fill("#f-address", "Street 5, Building 7, Floor 2"); await page.fill("#f-date", "2099-03-01"); await page.fill("#f-notes", "Please call on arrival");
+  await page.fill("#f-address", "Street 5, Building 7, Floor 2"); await page.fill("#f-date", "2099-03-01"); await page.fill("#f-time", "18:30"); await page.fill("#f-notes", "Please call on arrival");
   ok(await page.locator(".giftbox").count() === 1, "checkout: gift choice shown for orders above JOD 200");
   await page.click("#send");
   ok((await page.locator("#ferr").innerText()).includes("gift"), "checkout: gift must be chosen");
@@ -117,7 +117,7 @@ const api = (body) => fetch(BASE + "/api", { method: "POST", body: JSON.stringif
     await p3.close();
   }
   // duplicate prevention: a second order with the same token returns the same reference
-  const dup = await page.evaluate(async () => { const t = "dup-test-token-123456"; const body = { action: "order", token: t, items: [{ id: "pickles--500-gr", qty: 1 }], customer: { name: "Dup Test", phone: "0791111111", area: "amman", neighborhood: "X Y", address: "Street 1", date: "2099-01-01" } };
+  const dup = await page.evaluate(async () => { const t = "dup-test-token-123456"; const body = { action: "order", token: t, items: [{ id: "pickles--500-gr", qty: 1 }], customer: { name: "Dup Test", phone: "0791111111", area: "amman", neighborhood: "X Y", address: "Street 1", date: "2099-01-01", time: "18:00" } };
     const a = await AJ.post(body), c = await AJ.post(body); return [a.ref, c.ref, c.duplicate]; });
   ok(dup[0] && dup[0] === dup[1] && dup[2] === true, "duplicate submission returns the same order");
 

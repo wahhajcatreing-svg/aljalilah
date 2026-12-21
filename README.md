@@ -116,6 +116,7 @@ The menu PDFs are rebuilt automatically within about an hour of a change. You ca
   - the hospitality service (6-hour shift), or
   - a 3 KG Kunafa tray.
 - Charity meals: a minimum of 40 in total, in any combination.
+- Advance notice (Jordan time): orders must be placed at least **24 hours** before the chosen delivery date and time, or **3 hours** during Ramadan. A delivery time is required. Set the Ramadan start and end dates (both included) each season in dashboard → Settings → Online ordering; without dates the 24-hour rule applies. The hours can be changed there too.
 - Whole Roasted Lamb – Local (JOD 252) is **flagged for your confirmation**. Customers are asked to contact you until you set its unit in the dashboard.
 - Each order gets:
   - one number used as both order and invoice number: `YYMMDDNN` (e.g. `26121901`, `26121902` … restarting at `01` each day, never reused)

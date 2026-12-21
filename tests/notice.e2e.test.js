@@ -1,0 +1,172 @@
+/* Checkout advance-notice rule + Arabic text handling, in a real browser (Android, iPhone and desktop
+   Chrome profiles) against the real backend code. Only the in-memory test backend is used:
+   no real orders, no real emails.   node tests/notice.e2e.test.js */
+process.argv[2] = process.argv[2] || "8094";
+const { chromium, devices } = require("playwright");
+const assert = require("assert");
+const { g } = require("./server");
+const BASE = "http://localhost:" + process.argv[2];
+let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log("  ✓ " + m); };
+const RealDate = Date;
+function serverAt(iso) { const t0 = new RealDate(iso).getTime(); class Fixed extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t0); } static now() { return t0; } } g.ctx.Date = Fixed; }
+const api = body => fetch(BASE + "/api", { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
+
+const PROFILES = [
+  ["Android – Chrome (Pixel 7)", devices["Pixel 7"]],
+  ["iPhone – Safari profile (iPhone 14)", Object.assign({}, devices["iPhone 14"], { defaultBrowserType: undefined })],
+  ["Desktop Chrome", { viewport: { width: 1366, height: 900 } }]
+];
+const WORDS = ["منسف", "زربيان", "مقلوبة", "ورق عنب", "الجليلة للضيافة العربية"];
+
+(async () => {
+  const b = await chromium.launch(), errors = [];
+  await fetch(BASE + "/api?action=ping");
+  const T = (await api({ action: "admin", op: "login", password: "test-password-123" })).token;
+  const o0 = (await (await fetch(BASE + "/api?action=catalog")).json()).settings.ordering;
+  const setOrdering = v => api({ action: "admin", op: "saveSetting", token: T, key: "ordering", value: Object.assign({}, o0, v) });
+  const orders0 = g.ctx.readTable_("Orders").length, mails0 = g.outbox.length;
+
+  async function checkout(profile, lang, iso) {
+    const ctx = await b.newContext(profile); const page = await ctx.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    await page.clock.setFixedTime(new RealDate(iso));
+    await page.goto(BASE + "/order.html?lang=" + lang, { waitUntil: "networkidle" });
+    await page.evaluate(() => { AJ.LS.del("aj.cat"); });
+    await page.evaluate(() => AJ.setQty("pickles--500-gr", 1));
+    await page.reload({ waitUntil: "networkidle" });
+    await page.evaluate(() => document.querySelector("#toCheckout").click());
+    await page.waitForSelector("#f-time");
+    return { ctx, page };
+  }
+  const fill = async (page, date, time) => { await page.fill("#f-date", date); await page.fill("#f-time", time); await page.waitForTimeout(150); };
+
+  /* ---------- before Ramadan: 24 h ---------- */
+  await setOrdering({ ramadanStart: "2027-02-08", ramadanEnd: "2027-03-09", noticeHours: 24, ramadanNoticeHours: 3 });
+  for (const [name, prof] of PROFILES) {
+    const { ctx, page } = await checkout(prof, "en", "2026-12-21T17:00:00+03:00");
+    const nt = await page.locator("#dnotice").innerText();
+    ok(nt === "Please place your order at least 24 hours before your requested delivery time.", `${name}: 24-hour notice shown at checkout`);
+    const near = await page.evaluate(() => { const t = document.querySelector('.fld[data-f="time"]').getBoundingClientRect(), d = document.querySelector("#dnotice").getBoundingClientRect(); return d.top - t.bottom; });
+    ok(near >= 0 && near < 60, `${name}: notice placed right under the date/time fields (${Math.round(near)} px)`);
+    ok(await page.getAttribute("#f-date", "min") === "2026-12-22", `${name}: calendar starts at the earliest possible date (tomorrow)`);
+    ok((await page.locator('.fld[data-f="time"] label').innerText()).toLowerCase().includes("delivery time") && await page.getAttribute("#f-time", "required") !== null, `${name}: delivery time is required`);
+    await fill(page, "2026-12-22", "15:00");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 1, `${name}: too-soon time is flagged straight away`);
+    const em = await page.locator('.fld[data-f="time"] .em').innerText();
+    ok(em.includes("too soon") && em.includes("17:00") && (await page.locator("#dnotice").innerText()).includes("24 hours"), `${name}: explains why (24-hour rule shown below) and gives the earliest time: "${em}"`);
+    await fill(page, "2026-12-22", "17:00");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: a valid time clears the message`);
+    await ctx.close();
+  }
+
+  /* ---------- the same in Arabic ---------- */
+  {
+    const { ctx, page } = await checkout(PROFILES[0][1], "ar", "2026-12-21T17:00:00+03:00");
+    ok(await page.locator("#dnotice").innerText() === "يرجى تقديم طلبك قبل 24 ساعة على الأقل من موعد التوصيل المطلوب.", "Arabic: 24-hour notice");
+    await fill(page, "2026-12-21", "22:00");
+    const em = await page.locator('.fld[data-f="time"] .em').innerText();
+    ok(em.includes("قريب جداً") && em.includes("17:00"), "Arabic: too-soon message with earliest time: " + em);
+    await ctx.close();
+  }
+
+  /* ---------- during Ramadan: 3 h ---------- */
+  for (const [name, prof] of PROFILES) {
+    const { ctx, page } = await checkout(prof, "en", "2027-02-10T15:00:00+03:00");
+    ok(await page.locator("#dnotice").innerText() === "During Ramadan, orders must be placed at least 3 hours before the requested delivery time.", `${name}: Ramadan 3-hour notice`);
+    ok(await page.getAttribute("#f-date", "min") === "2027-02-10", `${name}: same-day delivery possible during Ramadan`);
+    await fill(page, "2027-02-10", "17:30");
+    ok((await page.locator('.fld[data-f="time"] .em').innerText()).includes("18:00"), `${name}: 2 h 30 min ahead refused, earliest 18:00`);
+    await fill(page, "2027-02-10", "18:15");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0, `${name}: 3 h 15 min ahead accepted`);
+    await ctx.close();
+  }
+  for (const l of ["ar", "tr", "es", "fr", "bg", "ru", "uk"]) {
+    const { ctx, page } = await checkout(PROFILES[2][1], l, "2027-02-10T15:00:00+03:00");
+    const t = await page.locator("#dnotice").innerText();
+    ok(t.includes("3") && !t.includes("{") && !/During Ramadan/.test(t), `${l}: Ramadan notice translated – ${t}`);
+    await ctx.close();
+  }
+
+  /* ---------- backend enforcement (frontend bypassed or customer's clock wrong) ---------- */
+  serverAt("2027-02-10T15:00:00+03:00");
+  {
+    const { ctx, page } = await checkout(PROFILES[0][1], "en", "2027-02-10T12:00:00+03:00");   // phone clock 3 h behind
+    await page.fill("#f-name", "Notice Test"); await page.fill("#f-phone", "0791234567"); await page.fill("#f-neighborhood", "Abdoun");
+    await page.fill("#f-address", "Street 5, Building 7"); await fill(page, "2027-02-10", "16:30");
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 0, "phone with a wrong clock lets the time through in the browser");
+    const before = g.ctx.readTable_("Orders").length;
+    await page.click("#send"); await page.waitForSelector(".ferr", { timeout: 15000 });
+    const fe = await page.locator(".ferr").innerText();
+    ok(fe.includes("18:00") && g.ctx.readTable_("Orders").length === before, "server refuses it with the correct earliest time (Jordan clock) – nothing saved: " + fe);
+    ok(await page.locator('.fld[data-f="time"].bad').count() === 1, "time field highlighted after the server refusal");
+    await ctx.close();
+  }
+  const direct = await api({ action: "order", token: "direct-" + RealDate.now(), lang: "en", items: [{ id: "pickles--500-gr", qty: 1 }],
+    customer: { name: "Direct", phone: "0791234567", area: "amman", neighborhood: "Abdoun", address: "Street 1", date: "2027-02-10", time: "16:00" } });
+  ok(direct.error === "NOTICE" && direct.ramadan === true && direct.earliest === "2027-02-10 18:00", "direct API call without the website is refused too");
+  ok(g.ctx.readTable_("Orders").length === orders0 && g.outbox.length === mails0, "no orders saved and no emails sent by these checks");
+  g.ctx.Date = RealDate;
+  await setOrdering({});
+
+  /* ---------- dashboard: Ramadan dates ---------- */
+  {
+    const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }), page = await ctx.newPage(); page.on("pageerror", e => errors.push(e.message));
+    let dialog = ""; page.on("dialog", d => { dialog = d.message(); d.accept(); });
+    await page.goto(BASE + "/admin.html#settings", { waitUntil: "networkidle" });
+    await page.fill("#pw", "test-password-123"); await page.click("#lf button"); await page.waitForSelector("#rs");
+    ok(await page.inputValue("#nh") === "24" && await page.inputValue("#rnh") === "3", "dashboard: notice hours shown (24 / 3)");
+    await page.fill("#rs", "2027-03-09"); await page.fill("#re", "2027-02-08"); await page.click("#saveO"); await page.waitForTimeout(400);
+    const txt = await page.locator("body").innerText();
+    ok(/end date must be on or after/.test(txt + dialog), "dashboard: end date before start date is refused");
+    await page.fill("#rs", "2027-02-08"); await page.fill("#re", "2027-03-09"); await page.click("#saveO"); await page.waitForTimeout(800);
+    const o2 = (await (await fetch(BASE + "/api?action=catalog")).json()).settings.ordering;
+    ok(o2.ramadanStart === "2027-02-08" && o2.ramadanEnd === "2027-03-09" && o2.noticeHours === 24 && o2.ramadanNoticeHours === 3 && o2.open === o0.open && o2.ownerLang === o0.ownerLang, "dashboard: Ramadan dates saved, other ordering settings unchanged");
+    await ctx.close(); await setOrdering({});
+  }
+
+  /* ---------- Arabic text ---------- */
+  for (const f of ["index.html", "order.html", "invoice.html", "print.html", "admin.html"]) {
+    const html = await (await fetch(BASE + "/" + f)).text();
+    ok(/<html lang="en" translate="no">/.test(html) && html.includes('<meta name="google" content="notranslate">'), f + ": automatic browser translation switched off");
+  }
+  const cat = await (await fetch(BASE + "/api?action=catalog")).json();
+  const allAr = JSON.stringify(cat).match(/"ar":"[^"]*"/g).join("");
+  const odd = [...allAr].filter(c => { const x = c.codePointAt(0); return (x >= 0xFB50 && x <= 0xFDFF) || (x >= 0xFE70 && x <= 0xFEFF) || (x >= 0x200B && x <= 0x200F) || (x >= 0x202A && x <= 0x202E) || (x >= 0x2066 && x <= 0x2069); });
+  ok(odd.length === 0, "Arabic texts use standard Arabic letters only (no presentation forms, no hidden direction marks)");
+  ok(allAr.includes("منسف") && !allAr.includes("منصف"), "catalog spells منسف correctly and never منصف");
+  for (const [name, prof] of PROFILES) {
+    const ctx = await b.newContext(prof); const page = await ctx.newPage(); page.on("pageerror", e => errors.push(e.message));
+    for (const pg of ["index.html", "order.html"]) {
+      await page.goto(BASE + "/" + pg + "?lang=ar", { waitUntil: "networkidle" }); await page.evaluate(() => document.fonts.ready);
+      const r = await page.evaluate(words => {
+        const txt = document.body.innerText, h = document.documentElement;
+        const fontsOk = document.fonts.check('16px "Amiri"', "منسف") && document.fonts.check('16px "Plex Arabic"', "منسف");
+        const loaded = [...document.fonts].filter(f => /Amiri|Plex Arabic/.test(f.family) && f.status === "loaded").length;
+        /* joining: a joined word is narrower than its letters drawn one by one */
+        const c = document.createElement("canvas").getContext("2d"), joined = {};
+        for (const fam of ['"Amiri"', '"Plex Arabic"']) { c.font = "40px " + fam;
+          joined[fam] = words.every(w => { const nb = w.replace(/ /g, ""); return c.measureText(nb).width < [...nb].reduce((s, ch) => s + c.measureText(ch).width, 0) - 4; }); }
+        /* no letter-spacing on Arabic text (letter-spacing breaks Arabic joining in some browsers) */
+        const spaced = [...document.querySelectorAll("body *")].filter(e => e.childNodes.length && [...e.childNodes].some(x => x.nodeType === 3 && /[\u0600-\u06FF]/.test(x.textContent)))
+          .filter(e => { const ls = getComputedStyle(e).letterSpacing; return ls !== "normal" && parseFloat(ls) !== 0; }).map(e => e.className || e.tagName).slice(0, 5);
+        return { lang: h.lang, dir: h.dir, translate: h.getAttribute("translate"), has: words.filter(w => txt.includes(w)), mansaf: txt.includes("منسف"), wrong: txt.includes("منصف"), fontsOk, loaded, joined, spaced };
+      }, WORDS.concat(["منسف أردني بلحم بلدي", "زرب لحم مستورد", "ورق عنب محشي"]));
+      ok(r.lang === "ar" && r.dir === "rtl" && r.translate === "no", `${name} ${pg}: Arabic page is lang=ar, right-to-left, not translatable`);
+      ok(r.mansaf && !r.wrong, `${name} ${pg}: shows منسف exactly as stored (never منصف)`);
+      ok(r.fontsOk && r.loaded >= 2, `${name} ${pg}: Arabic fonts loaded (${r.loaded} font files)`);
+      ok(r.joined['"Amiri"'] && r.joined['"Plex Arabic"'], `${name} ${pg}: letters join correctly in both Arabic fonts`);
+      ok(r.spaced.length === 0, `${name} ${pg}: no letter-spacing on Arabic text ${JSON.stringify(r.spaced)}`);
+      if (pg === "order.html") ok(["منسف أردني بلحم بلدي", "زرب لحم مستورد", "ورق عنب محشي"].every(w => r.has.includes(w)), `${name}: product names (منسف أردني بلحم بلدي, زرب لحم مستورد, ورق عنب محشي) shown exactly`);
+    }
+    await page.goto(BASE + "/index.html?lang=ar", { waitUntil: "networkidle" });
+    const test = await page.evaluate(words => { const d = document.createElement("div"); d.id = "artest"; d.dir = "rtl"; d.style.cssText = "font-family:Amiri;font-size:28px;padding:10px;background:#fff";
+      d.innerHTML = words.map(w => `<div>${w}</div>`).join(""); document.body.prepend(d); return [...d.children].map(x => x.textContent); }, WORDS);
+    ok(JSON.stringify(test) === JSON.stringify(WORDS), `${name}: test words rendered with characters unchanged and in order`);
+    if (name.startsWith("Android")) await page.locator("#artest").screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + "/android-arabic.png" : "/dev/null" }).catch(() => { });
+    await ctx.close();
+  }
+  ok(errors.length === 0, "no JavaScript errors " + JSON.stringify(errors.slice(0, 3)));
+  await b.close();
+  console.log("\nnotice e2e tests passed: " + n);
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

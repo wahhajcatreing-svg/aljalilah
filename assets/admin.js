@@ -384,7 +384,12 @@
       <div class="card2"><h2>Online ordering</h2><div class="row2"><label class="sw"><input type="checkbox" id="open" ${o.open !== false ? "checked" : ""}> Accept online orders</label>
         <label>Owner language (email &amp; your PDF copy) <select id="ol">${S.languages.map(l => `<option value="${l.code}" ${l.code === (o.ownerLang || "en") ? "selected" : ""}>${E(l.name)}</option>`).join("")}</select></label>
         <span class="sp"></span><button class="bt" id="saveO">Save</button></div>
-        <p class="muted" style="margin-top:6px">When ordering is off, customers see a message and a WhatsApp button instead of checkout.</p></div>
+        <p class="muted" style="margin-top:6px">When ordering is off, customers see a message and a WhatsApp button instead of checkout.</p>
+        <div class="row2" style="margin-top:10px"><label>Ramadan starts <input class="in2" id="rs" type="date" value="${E(o.ramadanStart || "")}"></label>
+          <label>Ramadan ends <input class="in2" id="re" type="date" value="${E(o.ramadanEnd || "")}"></label>
+          <label>Notice before Ramadan (hours) <input class="in2" id="nh" type="number" min="0" max="720" value="${E(o.noticeHours != null && o.noticeHours !== "" ? o.noticeHours : 24)}" style="width:80px"></label>
+          <label>Notice during Ramadan (hours) <input class="in2" id="rnh" type="number" min="0" max="720" value="${E(o.ramadanNoticeHours != null && o.ramadanNoticeHours !== "" ? o.ramadanNoticeHours : 3)}" style="width:80px"></label></div>
+        <p class="muted" style="margin-top:6px">Customers must order at least this many hours before their delivery time (Jordan time). The Ramadan notice applies from the start date to the end date, both included; at all other times the normal notice applies. Saved with the Save button above.</p></div>
       <div class="card2"><h2>Delivery areas &amp; fees <span class="sp"></span><button class="bt l" id="addA">+ Area</button></h2>
         <div class="scrollx"><table class="tb"><tr><th>Area</th><th>Fee (JOD)</th><th>Free above (JOD)</th><th>Active</th><th></th></tr>
         ${del.areas.map((a, i) => `<tr><td><b>${E(en(a.name))}</b><div class="muted">${E(a.id)}</div></td><td>${a.fee == null || a.fee === "" ? `<i class="muted">confirmed by phone</i>` : E(a.fee)}</td>
@@ -400,7 +405,13 @@
         <div><b>WhatsApp</b>${cfg.whatsapp ? "✓ CallMeBot is set up" : "not set up (optional – see the setup guide)"}</div><div><b>Website</b>${E(cfg.site || "—")}</div></div>
         <button class="bt" id="test" style="margin-top:10px">Send a test notification</button><div id="testr"></div></div>`;
     const saveSet = (key, value, btn) => api("saveSetting", { key, value }, btn).then(() => { S[key] = value; toast("Saved – the website updates within a minute"); });
-    $("#saveO").onclick = run(e => saveSet("ordering", Object.assign({}, o, { open: $("#open").checked, ownerLang: $("#ol").value }), e.target));
+    $("#saveO").onclick = run(e => {
+      const rs = $("#rs").value, re = $("#re").value, nh = Number($("#nh").value), rnh = Number($("#rnh").value);
+      if (!!rs !== !!re) throw new Error("Enter both Ramadan dates, or leave both empty");
+      if (rs && re < rs) throw new Error("The Ramadan end date must be on or after the start date");
+      if ($("#nh").value === "" || !(nh >= 0 && nh <= 720) || $("#rnh").value === "" || !(rnh >= 0 && rnh <= 720)) throw new Error("Notice hours must be between 0 and 720");
+      return saveSet("ordering", Object.assign({}, o, { open: $("#open").checked, ownerLang: $("#ol").value, ramadanStart: rs, ramadanEnd: re, noticeHours: nh, ramadanNoticeHours: rnh }), e.target);
+    });
     $("#saveC").onclick = run(async e => { const v = Number($("#cmin").value) || 0; await api("saveCategory", { record: { id: charity.id, minQty: v } }, e.target); charity.minQty = v; toast("Saved"); });
     $("#saveG").onclick = run(e => { const th = Number($("#gth").value); if (!(th > 0)) throw new Error("Enter the gift threshold"); return saveSet("gift", Object.assign({}, g, { enabled: $("#gen").checked, threshold: th }), e.target); });
     $("#saveB").onclick = run(e => { const nb = Object.assign({}, b); document.querySelectorAll("[data-b]").forEach(i => nb[i.dataset.b] = i.value.trim()); return saveSet("business", nb, e.target); });
